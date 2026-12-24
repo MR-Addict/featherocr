@@ -1,54 +1,74 @@
-"""Stage local release binaries and notices after both builds have passed."""
-
+"""Stage binaries, model archive, notices and checksums for GitHub Releases."""
+import argparse
 import hashlib
 import json
+from pathlib import Path
 import shutil
 import subprocess
-from pathlib import Path
 
-out = Path('out')
-calibration = json.loads((out / 'models/calibration.json').read_text())
-if calibration['model'] != hashlib.sha256((out / 'models/labels.ncnn.bin').read_bytes()).hexdigest():
-    raise ValueError('calibrate the current model before packaging')
-license_file = out / 'v05/Paddle-LICENSE'
-if not license_file.exists():
-    subprocess.run(['curl', '-fsSL', 'https://raw.githubusercontent.com/PaddlePaddle/PaddleOCR/main/LICENSE',
-                    '-o', license_file], check=True)
-if hashlib.sha256(license_file.read_bytes()).hexdigest() != '3840c5c0c61c294264d2dd77b8777be6ddd90121ef4e0e64abcd22edea581d6e':
-    raise ValueError('PaddleOCR license changed; review before packaging')
-version = subprocess.check_output([out / 'build/featherocr', '--version'], text=True).split()[1]
-dest = out / 'dist' / version
-dest.mkdir(parents=True, exist_ok=True)
-files = []
-for source, platform in [('build', 'macos-arm64'), ('arm64', 'linux-arm64-musl')]:
-    binary = dest / f'featherocr-{platform}'
-    shutil.copy2(out / source / 'featherocr', binary)
-    files.append(binary)
+from build import ROOT, TARGETS, compress
+from fetch_model import ARCHIVE, archive, resolve, sha
 
-deps = out / 'deps'
-zig = deps / 'zig/ziglang'
-notices = dest / 'THIRD_PARTY.txt'
-with notices.open('w') as stream:
-    print('PaddleOCR, Copyright PaddlePaddle Authors. PP-OCRv6_small_rec_onnx\n'
-          'https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx/tree/b8f84f0b80c529de40b4fbb3544b84fa7233a513\n'
-          'Modified input, pooling, vocabulary, and fine-tuned CTC network.\n'
-          'Converted to NCNN with prepacked BF16 pointwise convolutions.',
-          license_file.read_text(), sep='\n', file=stream)
-    for path in [deps / 'ncnn-20261020/LICENSE.txt', zig / 'LICENSE',
-                 zig / 'lib/libc/musl/COPYRIGHT', zig / 'lib/libcxx/LICENSE.TXT',
-                 zig / 'lib/libcxxabi/LICENSE.TXT', zig / 'lib/libunwind/LICENSE.TXT']:
-        print(path.name, path.parent.name, path.read_text(), sep='\n', file=stream)
-    stb = (deps / 'stb_image.h').read_text()
-    print('stb_image', stb[stb.rindex('ALTERNATIVE A - MIT'):stb.rindex('ALTERNATIVE B - Public Domain')], file=stream)
-    print('Training fonts: Google Fonts, SIL OFL 1.1. No fonts bundled.', file=stream)
-    print('HierText, Long et al., CVPR 2022, https://github.com/google-research-datasets/hiertext\n'
-          'CC BY-SA 4.0 https://creativecommons.org/licenses/by-sa/4.0/\n'
-          'Word crops were rotated and deduplicated. Images not included.', file=stream)
-    print('TextOCR, Singh et al., CVPR 2021, https://textvqa.org/textocr/dataset/\n'
-          'CC BY 4.0 https://creativecommons.org/licenses/by/4.0/\n'
-          'Crops: https://huggingface.co/datasets/MiXaiLL76/TextOCR_OCR\n'
-          'Filtered, deduplicated and converted to grayscale; images not included.', file=stream)
-files.append(notices)
-with (dest / 'SHA256SUMS').open('w') as stream:
-    for path in files:
-        print(hashlib.sha256(path.read_bytes()).hexdigest(), path.name, sep='  ', file=stream)
+
+def package(local=None, upx=False):
+    manifest = json.loads((ROOT/'model/manifest.json').read_text())
+    model = resolve(manifest, local)
+    version = manifest['version']
+    dest = ROOT / 'out/packages' / (version+'-upx' if upx else version)
+    dest.mkdir(parents=True, exist_ok=True)
+    checksums = []
+    for target in TARGETS:
+        build = ROOT / 'out' / target
+        subprocess.run(['cmake', '--build', build, '-j3'], check=True)
+        binary = build / 'featherocr'
+        data = binary.read_bytes()
+        cache = (build/'CMakeCache.txt').read_text().splitlines()
+        if (f'CMAKE_PROJECT_VERSION:STATIC={version}' not in cache or
+                'FEATHER_MODEL:BOOL=ON' not in cache or 'FEATHER_TRAINING:BOOL=OFF' not in cache):
+            raise ValueError(f'unexpected build configuration: {binary}')
+        if target.startswith('linux-'):
+            machine = 62 if target == 'linux-amd64' else 183
+            if data[:4] != b'\x7fELF' or int.from_bytes(data[18:20], 'little') != machine:
+                raise ValueError(f'wrong architecture: {binary}')
+            if upx:
+                binary = compress(binary)
+        elif subprocess.check_output([binary, '--version'], text=True).strip() != f'FeatherOCR {version}':
+            raise ValueError(f'unexpected version: {binary}')
+        name = f'featherocr-{target}'
+        shutil.copy2(binary, dest/name)
+        checksums.append(f'{hashlib.sha256((dest/name).read_bytes()).hexdigest()}  {name}\n')
+    for notice in ('LICENSE', 'THIRD_PARTY.md'):
+        shutil.copy2(ROOT/notice, dest/notice)
+        checksums.append(f'{sha(dest/notice)}  {notice}\n')
+    archive(model, dest/ARCHIVE)
+    if sha(dest/ARCHIVE) != manifest['sha256']:
+        raise ValueError('Archive differs from model manifest')
+    checksums.append(f'{manifest["sha256"]}  {ARCHIVE}\n')
+    (dest/'SHA256SUMS').write_text(''.join(checksums))
+
+
+def stage_training():
+    """Keep local calibration/benchmark builds separate from the bundled release."""
+    out = ROOT/'out'
+    version = subprocess.check_output([out/'build/featherocr','--version'], text=True).split()[1]
+    dest = out/'dist'/version
+    dest.mkdir(parents=True, exist_ok=True)
+    for folder, name in [('build','macos-arm64'), ('arm64','linux-arm64-musl')]:
+        if 'FEATHER_TRAINING:BOOL=ON' not in (out/folder/'CMakeCache.txt').read_text().splitlines():
+            raise ValueError(f'{folder}: configure with -DFEATHER_TRAINING=ON')
+        shutil.copy2(out/folder/'featherocr', dest/f'featherocr-{name}')
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--upx', action='store_true', help='Compress Linux binaries with UPX before packaging')
+    options = parser.add_mutually_exclusive_group()
+    options.add_argument('--model-dir', type=Path, help='Offline release model directory')
+    options.add_argument('--training', action='store_true')
+    args = parser.parse_args()
+    if args.training:
+        if args.upx:
+            parser.error('--training uses uncompressed evaluation binaries')
+        stage_training()
+    else:
+        package(args.model_dir, args.upx)

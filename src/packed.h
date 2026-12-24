@@ -1,5 +1,6 @@
 #pragma once
 
+#ifdef FEATHER_ARM64
 #include <arm/convolution_arm.h>
 #include <cpu.h>
 #include <modelbin.h>
@@ -30,6 +31,7 @@ public:
 };
 
 inline ncnn::Layer* make_packed(void*) { return new Packed; }
+#endif
 
 // The input already has only 16 bits. Tabulate the same tanh approximation
 // once at export instead of evaluating it for each pixel in every block.

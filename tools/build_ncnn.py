@@ -7,9 +7,11 @@ import subprocess
 from pathlib import Path
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument('--arm64', action='store_true')
+arch = parser.add_mutually_exclusive_group()
+arch.add_argument('--arm64', action='store_true')
+arch.add_argument('--amd64', action='store_true')
 args = parser.parse_args()
-target = 'arm64' if args.arm64 else 'host'
+target = 'arm64' if args.arm64 else 'amd64' if args.amd64 else 'host'
 source = Path('out/deps/ncnn-20261020')
 source.parent.mkdir(exist_ok=True, parents=True)
 for name, url, checksum in [
@@ -28,12 +30,14 @@ build = Path('out') / ('ncnn-' + target)
 prefix = Path('out/deps') / target
 options = ['-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_POLICY_VERSION_MINIMUM=3.5',
            f'-DCMAKE_INSTALL_PREFIX={prefix.resolve()}']
-if args.arm64:
-    options.append('-DCMAKE_TOOLCHAIN_FILE=' + str(Path('cmake/arm64.cmake').resolve()))
+if target != 'host':
+    options.append('-DCMAKE_TOOLCHAIN_FILE=' + str(Path(f'cmake/{target}.cmake').resolve()))
 for name in 'OPENMP VULKAN PIXEL BUILD_EXAMPLES BUILD_TOOLS BUILD_BENCHMARK BENCHMARK INT8 ARM82 RUNTIME_CPU'.split():
     options.append(f'-DNCNN_{name}=OFF')
-if args.arm64:
+if target != 'host':
     options.extend(['-DNCNN_OPENMP=ON', '-DNCNN_SIMPLEOMP=ON'])
+if args.amd64:
+    options.extend(['-DNCNN_RUNTIME_CPU=ON', '-DNCNN_AVX512=OFF', '-DNCNN_AVX512VNNI=OFF'])
 options.append('-DNCNN_BF16=ON')
 keep = ('gelu reduction binaryop concat convolutiondepthwise gemm hardsigmoid hardswish layernorm '
         'multiheadattention permute softmax squeeze swish matmul sigmoid input convolution '

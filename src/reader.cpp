@@ -62,7 +62,9 @@ Reading recognize(std::istream& stream) {
     auto input = input_tensor(stream);
     if (input.empty()) return {};
     ncnn::Net net;
+#ifdef FEATHER_ARM64
     net.register_custom_layer("Packed", make_packed);
+#endif
     net.register_custom_layer("LookupGelu", make_gelu);
     net.opt.use_bf16_storage = true;
     // Reserve a core for forwarding on four-core routers.
