@@ -30,11 +30,12 @@ options = ['-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_POLICY_VERSION_MINIMUM=3.5',
            f'-DCMAKE_INSTALL_PREFIX={prefix.resolve()}']
 if args.arm64:
     options.append('-DCMAKE_TOOLCHAIN_FILE=' + str(Path('cmake/arm64.cmake').resolve()))
-for name in 'OPENMP VULKAN PIXEL BUILD_EXAMPLES BUILD_TOOLS BUILD_BENCHMARK INT8 BF16 ARM82 RUNTIME_CPU'.split():
+for name in 'OPENMP VULKAN PIXEL BUILD_EXAMPLES BUILD_TOOLS BUILD_BENCHMARK BENCHMARK INT8 ARM82 RUNTIME_CPU'.split():
     options.append(f'-DNCNN_{name}=OFF')
 if args.arm64:
     options.extend(['-DNCNN_OPENMP=ON', '-DNCNN_SIMPLEOMP=ON'])
-keep = ('binaryop concat convolutiondepthwise gemm hardsigmoid hardswish layernorm '
+options.append('-DNCNN_BF16=ON')
+keep = ('gelu reduction binaryop concat convolutiondepthwise gemm hardsigmoid hardswish layernorm '
         'multiheadattention permute softmax squeeze swish matmul sigmoid input convolution '
         'pooling relu padding packing flatten innerproduct reshape split cast crop').split()
 for layer in re.findall(r'^ncnn_add_layer\((\w+)', (source / 'src/CMakeLists.txt').read_text(), re.M):

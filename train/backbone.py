@@ -1,72 +1,134 @@
-"""Adapt the Apache-2.0 PaddleOCR English mobile backbone to compact word crops."""
+"""PP-OCRv6 Small (Apache-2.0), adapted for short Latin words and ARM64."""
 
 import hashlib
 import subprocess
 from pathlib import Path
 
-import numpy as np
 import onnx
-from onnx import helper
-import onnxruntime as ort
-from PIL import Image
+import torch
+from torch import nn
+from torch.nn import functional as F
+import yaml
 
-from labels import ROOT, rows
+from labels import ALPHABET
 
-WORK = Path('out/v04')
-URL = ('https://huggingface.co/PaddlePaddle/en_PP-OCRv5_mobile_rec_onnx/resolve/'
-       '3fafbc3b5dcf93dd72add9f48368be8a3a2cd33b/inference.onnx')
-SHA = 'b5f833dfc5d0eb71da397b4efa06ebeee9b431b690a47d6af40d77d8eabc557f'
-POOL = 'p2o.pd_op.pool2d.2.0'
-LAST = 'p2o.pd_op.swish.6.0'
+WORK = Path('out/v05')
+REV = 'b8f84f0b80c529de40b4fbb3544b84fa7233a513'
+BASE = f'https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx/resolve/{REV}/inference.'
 
 
-def backbone():
-    WORK.mkdir(parents=True, exist_ok=True)
-    path = WORK / 'reference.onnx'
-    if not path.exists():
-        subprocess.run(['curl', '-fsSL', URL, '-o', path], check=True)
-    if hashlib.sha256(path.read_bytes()).hexdigest() != SHA:
-        raise ValueError('unexpected backbone checksum')
-    net = onnx.load(path)
-    net.ir_version = 7
-    net.graph.input[0].type.tensor_type.shape.dim[2].dim_value = 32
-    pool = next(n for n in net.graph.node if n.op_type == 'AveragePool')
+def backbone(height=32):
+    WORK.mkdir(exist_ok=True, parents=True)
+    for ext, digest in [('onnx', '5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634'),
+                        ('yml', 'ab078671bb49f06228eadccd34f1bb501e157f7a047095ffb943ba81512c77d1')]:
+        path = WORK / f'small.{ext}'
+        if not path.exists():
+            subprocess.run(['curl', '-fsSL', '--retry', '3', BASE+ext, '-o', path], check=True)
+        if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+            raise ValueError(f'checksum mismatch: {path}')
+    net = onnx.load(WORK / 'small.onnx')
+    g = net.graph
+    vocab = yaml.safe_load((WORK/'small.yml').read_text())['PostProcess']['character_dict']
+    order = [0] + [vocab.index(c) + 1 for c in ALPHABET]
+    for t in g.initializer:
+        if t.name in ('linear_8.w_0', 'linear_8.b_0'):
+            t.CopyFrom(onnx.numpy_helper.from_array(onnx.numpy_helper.to_array(t)[..., order], t.name))
+    g.output[0].type.tensor_type.shape.dim[-1].dim_value = len(order)
+    g.input[0].type.tensor_type.shape.dim[2].dim_value = height
+    pool = next(n for n in g.node if n.op_type == 'AveragePool')
     for attr in pool.attribute:
         if attr.name in ('kernel_shape', 'strides'):
-            attr.ints[0] = 2
+            attr.ints[0] = height // 16
+    del g.value_info[:]
     return net
 
 
-def pixels(path):
-    with Image.open(ROOT / path) as im:
-        width = max(16, min(128, round(im.width * 32 / im.height)))
-        data = np.zeros((3, 32, 128), dtype=np.float32)
-        crop = im.convert('L').resize((width, 32), Image.Resampling.BILINEAR)
-        data[:, :, :width] = np.asarray(crop) / 127.5 - 1
-        return data
+class Reader(nn.Module):
+    """Trainable equivalent of the pinned ONNX graph. Preserve tensor names for export."""
+    def __init__(self):
+        super().__init__()
+        graph = backbone().graph
+        p = {v.name: torch.tensor(onnx.numpy_helper.to_array(v)) for v in graph.initializer}
+        self.c = nn.ModuleList()
+        self.norm = nn.ModuleList()
+        self.ln = nn.ModuleList()
+        self.fc = nn.ModuleList()
+        self.source = {}
 
+        def bind(param, name, transpose=False):
+            value = p[name].T if transpose else p[name]
+            with torch.no_grad():
+                param.copy_(value.reshape_as(param))
+            self.source[name] = (param, transpose)
 
-def features():
-    net = backbone()
-    for name, channels in [(LAST, 120), (POOL, 480)]:
-        net.graph.output.append(helper.make_tensor_value_info(name, 1, ['batch', channels, 1, 't']))
-    options = ort.SessionOptions()
-    options.intra_op_num_threads = 4
-    options.log_severity_level = 3
-    session = ort.InferenceSession(net.SerializeToString(), options)
-    for source in ('samples', 'extra', 'scenes'):
-        items = list(rows('train', (source,)))
-        if source == 'scenes':
-            dev = [r for r in items if r['id'].startswith('scene-train4-')][:1500]
-            excluded = {r['id'] for r in dev}
-            items = [r for r in items if r['id'] not in excluded]
-        result = []
-        for i in range(0, len(items), 24):
-            batch = np.stack([pixels(r['path']) for r in items[i:i+24]])
-            a, b = session.run([LAST, POOL], {'x': batch})
-            result.append(np.concatenate([a, b], axis=1)[:, :, 0].transpose(0, 2, 1).astype('float16'))
-        np.savez(WORK / f'{source}train.npz', x=np.concatenate(result), text=[r['text'] for r in items])
+        for i, n in enumerate(n for n in graph.node if n.op_type == 'Conv'):
+            out, inc, h, w = p[n.input[1]].shape
+            attr = {v.name: onnx.helper.get_attribute_value(v) for v in n.attribute}
+            group = attr['group']
+            conv = nn.Conv2d(inc*group, out, (h,w), tuple(attr['strides']),
+                             tuple(attr.get('pads', [0,0])[:2]), groups=group, bias=i<54)
+            bind(conv.weight, n.input[1])
+            if i < 54:
+                bind(conv.bias, f'p2o.pd_op.reshape.{i}.0')
+            self.c.append(conv)
+        for n in (n for n in graph.node if n.op_type == 'BatchNormalization'):
+            bn = nn.BatchNorm2d(len(p[n.input[1]]))
+            for param, key in zip((bn.weight, bn.bias, bn.running_mean, bn.running_var), n.input[1:], strict=True):
+                bind(param, key)
+            self.norm.append(bn)
+        for i in range(5):
+            layer = nn.LayerNorm(120, eps=1e-6 if i == 4 else 1e-5)
+            bind(layer.weight, f'helper.reshape.{2*i}')
+            bind(layer.bias, f'helper.reshape.{2*i+1}')
+            self.ln.append(layer)
+        for i in range(9):
+            name = f'linear_{i}.w_0'
+            layer = nn.Linear(*p[name].shape)
+            bind(layer.weight, name, transpose=True)
+            bind(layer.bias, f'linear_{i}.b_0')
+            self.fc.append(layer)
 
+    def export(self):
+        net = backbone()
+        for t in net.graph.initializer:
+            if t.name in self.source:
+                param, transpose = self.source[t.name]
+                value = param.detach().cpu().numpy()
+                if transpose:
+                    value = value.T
+                t.CopyFrom(onnx.numpy_helper.from_array(value.reshape(t.dims), t.name))
+        onnx.checker.check_model(net)
+        return net
 
-if __name__ == '__main__':
-    features()
+    def encode(self, x):
+        c = self.c
+        stem = F.relu(c[0](x))
+        pad = (0,1,0,1)
+        a = F.relu(c[1](F.pad(stem, pad)))
+        b = F.relu(c[2](F.pad(a, pad)))
+        x = torch.cat((F.max_pool2d(F.pad(stem, pad), 2, 1), b), 1)
+        x = F.relu(c[4](F.relu(c[3](x))))
+        for i in (5,10,13,16,19,24,27,32,35,40,43,46,51):
+            z = c[i](x)
+            if i in (5,19,27,35,46):
+                se = c[i+2](F.relu(c[i+1](z.mean((2,3), keepdim=True))))
+                z = z * F.hardsigmoid(se)
+                i += 2
+            y = c[i+2](F.gelu(c[i+1](z)))
+            x = y if i in (16,43) else z + y
+        return F.avg_pool2d(x, (x.size(2), 2))
+
+    def forward(self, x):
+        z = self.encode(x)
+        skip = F.silu(self.norm[0](self.c[54](z)))
+        x = F.silu(self.norm[1](self.c[55](z)))
+        x = x + F.silu(self.norm[2](self.c[56](x)))
+        x = x.squeeze(2).transpose(1, 2)
+        batch, steps, _ = x.shape
+        for i in (0, 4):
+            qkv = self.fc[i](self.ln[i//2](x)).reshape(batch, steps, 3, 8, 15)
+            q, k, v = qkv.permute(2, 0, 3, 1, 4).unbind(0)
+            attn = ((q * (15**-.5)) @ k.transpose(-1, -2)).softmax(-1)
+            x = x + self.fc[i+1]((attn @ v).transpose(1, 2).reshape(batch, steps, 120))
+            x = x + self.fc[i+3](F.silu(self.fc[i+2](self.ln[i//2+1](x))))
+        return self.fc[8](self.ln[4](x) + skip.squeeze(2).transpose(1, 2))

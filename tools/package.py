@@ -10,7 +10,7 @@ out = Path('out')
 calibration = json.loads((out / 'models/calibration.json').read_text())
 if calibration['model'] != hashlib.sha256((out / 'models/labels.ncnn.bin').read_bytes()).hexdigest():
     raise ValueError('calibrate the current model before packaging')
-license_file = out / 'v04/Paddle-LICENSE'
+license_file = out / 'v05/Paddle-LICENSE'
 if not license_file.exists():
     subprocess.run(['curl', '-fsSL', 'https://raw.githubusercontent.com/PaddlePaddle/PaddleOCR/main/LICENSE',
                     '-o', license_file], check=True)
@@ -29,10 +29,11 @@ deps = out / 'deps'
 zig = deps / 'zig/ziglang'
 notices = dest / 'THIRD_PARTY.txt'
 with notices.open('w') as stream:
-    print('PaddleOCR, Copyright PaddlePaddle Authors. en_PP-OCRv5_mobile_rec_onnx\n'
-          'https://huggingface.co/PaddlePaddle/en_PP-OCRv5_mobile_rec_onnx/tree/3fafbc3b5dcf93dd72add9f48368be8a3a2cd33b\n'
-          'Modified input and pooling, replaced vocabulary and trained a residual CTC classifier.\n'
-          'Converted to NCNN with FP16 weight storage.', license_file.read_text(), sep='\n', file=stream)
+    print('PaddleOCR, Copyright PaddlePaddle Authors. PP-OCRv6_small_rec_onnx\n'
+          'https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx/tree/b8f84f0b80c529de40b4fbb3544b84fa7233a513\n'
+          'Modified input, pooling, vocabulary, and fine-tuned CTC network.\n'
+          'Converted to NCNN with prepacked BF16 pointwise convolutions.',
+          license_file.read_text(), sep='\n', file=stream)
     for path in [deps / 'ncnn-20261020/LICENSE.txt', zig / 'LICENSE',
                  zig / 'lib/libc/musl/COPYRIGHT', zig / 'lib/libcxx/LICENSE.TXT',
                  zig / 'lib/libcxxabi/LICENSE.TXT', zig / 'lib/libunwind/LICENSE.TXT']:
@@ -40,6 +41,9 @@ with notices.open('w') as stream:
     stb = (deps / 'stb_image.h').read_text()
     print('stb_image', stb[stb.rindex('ALTERNATIVE A - MIT'):stb.rindex('ALTERNATIVE B - Public Domain')], file=stream)
     print('Training fonts: Google Fonts, SIL OFL 1.1. No fonts bundled.', file=stream)
+    print('HierText, Long et al., CVPR 2022, https://github.com/google-research-datasets/hiertext\n'
+          'CC BY-SA 4.0 https://creativecommons.org/licenses/by-sa/4.0/\n'
+          'Word crops were rotated and deduplicated. Images not included.', file=stream)
     print('TextOCR, Singh et al., CVPR 2021, https://textvqa.org/textocr/dataset/\n'
           'CC BY 4.0 https://creativecommons.org/licenses/by/4.0/\n'
           'Crops: https://huggingface.co/datasets/MiXaiLL76/TextOCR_OCR\n'
