@@ -48,6 +48,33 @@ def score(reference, predictions):
             "cer": edits / characters, "rejected": rejected}
 
 
+def selective(reference, predictions):
+    report = score(reference, predictions)
+    accepted = report['samples'] - report['rejected']
+    correct = sum(predictions[k] == v for k, v in reference.items())
+    return dict(report, accepted=accepted, coverage=accepted / len(reference),
+                accepted_accuracy=correct / accepted if accepted else None)
+
+
+def calibrate(records, target=0.95, minimum=100):
+    """Maximize coverage at target empirical accuracy, without cutting ties."""
+    import itertools
+    if not records or any(r['split'] != 'cal' for r in records):
+        raise ValueError('calibration rows only')
+    ranked = sorted((r for r in records if r['prediction']), key=lambda r: -r['score'])
+    accepted = correct = 0
+    threshold = None
+    for value, group in itertools.groupby(ranked, key=lambda r: r['score']):
+        for r in group:
+            accepted += 1
+            correct += r['text'] == r['prediction']
+        if accepted >= minimum and correct / accepted >= target:
+            threshold = value
+    if threshold is None:
+        raise ValueError('calibration precision target not met')
+    return threshold
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reference", type=Path)

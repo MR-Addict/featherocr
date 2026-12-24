@@ -1,0 +1,42 @@
+"""Build only the NCNN layers used by the CPU reader."""
+
+import argparse
+import hashlib
+import re
+import subprocess
+from pathlib import Path
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--arm64', action='store_true')
+args = parser.parse_args()
+target = 'arm64' if args.arm64 else 'host'
+source = Path('out/deps/ncnn-20261020')
+source.parent.mkdir(exist_ok=True, parents=True)
+for name, url, checksum in [
+    ('ncnn.tar.gz', 'https://codeload.github.com/Tencent/ncnn/tar.gz/refs/tags/20261020',
+     '968d8d8e65ccadc803322f8238736176e0f9c929fcf484895f58a63e6b227127'),
+    ('stb_image.h', 'https://raw.githubusercontent.com/nothings/stb/f0569113c93ad095470c54bf34a17b36646bbbb5/stb_image.h',
+     '594c2fe35d49488b4382dbfaec8f98366defca819d916ac95becf3e75f4200b3')]:
+    path = source.parent / name
+    if not path.exists():
+        subprocess.run(['curl', '-fsSL', url, '-o', path], check=True)
+    if hashlib.sha256(path.read_bytes()).hexdigest() != checksum:
+        raise ValueError(f'checksum mismatch: {path}')
+if not source.exists():
+    subprocess.run(['tar', 'xzf', 'out/deps/ncnn.tar.gz', '-C', source.parent], check=True)
+build = Path('out') / ('ncnn-' + target)
+prefix = Path('out/deps') / target
+options = ['-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_POLICY_VERSION_MINIMUM=3.5',
+           f'-DCMAKE_INSTALL_PREFIX={prefix.resolve()}']
+if args.arm64:
+    options.append('-DCMAKE_TOOLCHAIN_FILE=' + str(Path('cmake/arm64.cmake').resolve()))
+for name in 'OPENMP VULKAN PIXEL BUILD_EXAMPLES BUILD_TOOLS BUILD_BENCHMARK INT8 BF16 ARM82 RUNTIME_CPU'.split():
+    options.append(f'-DNCNN_{name}=OFF')
+keep = 'input convolution pooling relu padding packing flatten innerproduct reshape split cast crop'.split()
+for layer in re.findall(r'^ncnn_add_layer\((\w+)', (source / 'src/CMakeLists.txt').read_text(), re.M):
+    if layer.lower() not in keep:
+        options.append(f'-DWITH_LAYER_{layer.lower()}=OFF')
+build.mkdir(exist_ok=True)
+subprocess.run(['cmake', '-S', source.resolve(), '-B', build.resolve(), *options], cwd=build, check=True)
+subprocess.run(['cmake', '--build', build, '-j3'], check=True)
+subprocess.run(['cmake', '--install', build], check=True)
