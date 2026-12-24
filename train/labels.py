@@ -22,6 +22,14 @@ FONTS = {
 }
 
 
+def rows(split, manifests=('samples', 'extra', 'scenes')):
+    for name in manifests:
+        with (ROOT / f'{name}.jsonl').open() as file:
+            for row in map(json.loads, file):
+                if row['split'] == split:
+                    yield row
+
+
 def generate():
     (ROOT / 'labels').mkdir(parents=True, exist_ok=True)
     fonts = []

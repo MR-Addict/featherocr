@@ -5,6 +5,7 @@
 #include <istream>
 #include <memory>
 #include <vector>
+#include <unistd.h>
 
 #define STBI_ONLY_JPEG
 #define STBI_ONLY_PNG
@@ -30,32 +31,48 @@ static ncnn::Mat input_tensor(std::istream& stream) {
     std::unique_ptr<unsigned char, decltype(&stbi_image_free)> pixels(
         stbi_load_from_memory(bytes.data(), bytes.size(), &w, &h, &channels, 1), stbi_image_free);
     if (!pixels) throw std::invalid_argument("image decode failed");
-    const int dw = std::clamp(int(std::nearbyint(w * 24.0 / h)), 1, 128);
-    const int dh = std::clamp(int(std::nearbyint(h * 128.0 / w)), 1, 24);
-    ncnn::Mat input(128, 24, 1);
+    if (std::all_of(pixels.get(), pixels.get()+w*h, [&](unsigned char p) {
+            return p == pixels.get()[0];
+        })) return {};
+    const int dw = std::clamp(int(std::nearbyint(w * 32.0 / h)), 16, 128);
+    ncnn::Mat input(128, 32, 3);
     input.fill(0.f);
-    for (int y = 0; y < dh; ++y) {
-        float* dst = input.row(y + (24 - dh) / 2);
-        const int sy = (2 * y + 1) * h / (2 * dh);
-        for (int x = 0; x < dw; ++x) {
-            const int sx = (2 * x + 1) * w / (2 * dw);
-            dst[x] = 1.f - pixels.get()[sy * w + sx] / 255.f;
+    // Separable bilinear resampling, with a widened filter for downsampling.
+    auto sample = [](const unsigned char* p, int stride, int pos, int from, int to) {
+        const double scale = double(from) / to, radius = std::max(1., scale);
+        const double center = (pos + .5) * scale - .5;
+        double sum = 0, norm = 0;
+        for (int i = std::max(0, int(std::ceil(center-radius))); i <= std::min(from-1, int(center+radius)); ++i) {
+            double weight = 1. - std::abs(i-center)/radius;
+            sum += p[i*stride]*weight;
+            norm += weight;
         }
-    }
+        return static_cast<unsigned char>(std::clamp(sum/norm + .5, 0., 255.));
+    };
+    std::vector<unsigned char> temp(dw*h);
+    for (int y=0; y<h; ++y)
+        for (int x=0; x<dw; ++x) temp[y*dw+x] = sample(pixels.get()+y*w, 1, x, w, dw);
+    for (int y=0; y<32; ++y)
+        for (int x=0; x<dw; ++x) {
+            float value = sample(temp.data()+x, dw, y, h, 32) / 127.5f - 1.f;
+            for (int c=0; c<3; ++c) input.channel(c).row(y)[x] = value;
+        }
     return input;
 }
 
 Reading recognize(std::istream& stream) {
     auto input = input_tensor(stream);
+    if (input.empty()) return {};
     ncnn::Net net;
-    net.opt.num_threads = 1;
+    // Reserve a core for forwarding on four-core routers.
+    net.opt.num_threads = sysconf(_SC_NPROCESSORS_ONLN) >= 4 ? 3 : 2;
     net.opt.use_fp16_packed = net.opt.use_fp16_storage = net.opt.use_fp16_arithmetic = false;
     if (net.load_param_mem(graph) || net.load_model(weights) != int(sizeof weights))
         throw std::runtime_error("model load failed");
     auto ex = net.create_extractor();
     ncnn::Mat output;
     if (ex.input("in0", input) || ex.extract("out0", output) || output.c != sizeof alphabet ||
-        output.h != 1 || output.w != 32 || output.elempack != 1)
+        output.h != 1 || output.w != 16 || output.elempack != 1)
         throw std::runtime_error("invalid model output");
     return decode(output.w, alphabet, [&](int c, int t) { return output.channel(c).row(0)[t]; });
 }

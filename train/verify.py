@@ -1,42 +1,52 @@
-"""Compare PyTorch, ONNX Runtime and the native reader on the frozen test split."""
+"""Check classifier fusion, then quantify the effect of NCNN weight compression."""
 
-import json
+import itertools
 import subprocess
-import sys
-from pathlib import Path
 
+import numpy as np
+import onnx
 import onnxruntime as ort
 import torch
 
-from train import ROOT, OUT, load, decode
+from backbone import LAST, POOL, WORK, backbone, pixels
+from export import OUT
+from labels import ALPHABET, ROOT, rows
+from train import Head, SOURCE_ORDER
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from tools.evaluate import score
 
-torch.set_num_threads(3)
-net = torch.jit.load(str(OUT / 'labels.pt')).eval()
-torch.onnx.export(net, torch.zeros(1, 1, 24, 128), OUT / 'labels.onnx',
-                  dynamo=False, opset_version=17, input_names=['input'])
-session = ort.InferenceSession(str(OUT / 'labels.onnx'))
-images, texts = load('test', ('samples',))
-rows = [r for r in map(json.loads, (ROOT / 'samples.jsonl').read_text().splitlines()) if r['split'] == 'test']
-predictions = {}
-with torch.no_grad():
-    for row, image in zip(rows, images, strict=True):
-        x = image.unsqueeze(0)
-        logits = net(x)
-        other = torch.from_numpy(session.run(None, {'input': x.numpy()})[0])
-        torch.testing.assert_close(other, logits, atol=1e-4, rtol=1e-4)
-        cli = subprocess.run(['out/build/featherocr', ROOT / row['path'], '--json'],
-                             text=True, capture_output=True)
+def verify():
+    opts = ort.SessionOptions()
+    opts.intra_op_num_threads = 3
+    opts.log_severity_level = 3
+    torch.set_num_threads(2)
+    base = backbone()
+    for name, channels in [(LAST, 120), (POOL, 480)]:
+        base.graph.output.append(onnx.helper.make_tensor_value_info(name, 1, [1, channels, 1, 16]))
+    encoder = ort.InferenceSession(base.SerializeToString(), opts)
+    fused = ort.InferenceSession(str(OUT / 'labels.onnx'), opts)
+    head = Head().eval()
+    head.load_state_dict(torch.load(WORK / 'head.pt', map_location='cpu', weights_only=True))
+    order = [SOURCE_ORDER.index(c) for c in '_' + ALPHABET]
+    correct = same = 0
+    samples = list(rows('val', ('samples',)))
+    for row in samples:
+        inputs = {'x': pixels(row['path'])[None]}
+        a, b = encoder.run([LAST, POOL], inputs)
+        x = np.concatenate([a, b], axis=1)[:, :, 0].transpose(0, 2, 1)
+        with torch.no_grad():
+            ref = head(torch.from_numpy(x)).numpy()[0][:, order]
+        scores = fused.run(None, inputs)[0][0, :, 0].T
+        np.testing.assert_allclose(scores, ref, atol=0.001, rtol=0.001)
+        text = ''.join(ALPHABET[c-1] for c, _ in itertools.groupby(scores.argmax(1)) if c)
+        cli = subprocess.run(['out/build/featherocr', ROOT / row['path']], capture_output=True, text=True)
         if cli.returncode not in (0, 4):
             raise RuntimeError(cli.stderr)
-        text = json.loads(cli.stdout)['text']
-        if decode(logits) != [text] or decode(other) != [text]:
-            raise ValueError(f"backend mismatch: {row['id']}")
-        predictions[row['id']] = text
-for source in ['all', 'seen', 'ibmplexmono', 'inconsolata', 'spacemono']:
-    ref = {r['id']: r['text'] for r in rows if source in ('all', r['source']) or
-           (source == 'seen' and r['source'] != 'spacemono')}
-    print(source, score(ref, {k: predictions[k] for k in ref}))
-Path('out/predictions.json').write_text(json.dumps(predictions))
+        same += cli.stdout.strip() == text
+        correct += cli.stdout.strip() == row['text']
+    print('validation', len(samples), 'native correct', correct, 'native/ONNX agreement', same)
+    if same < len(samples)*0.99:
+        raise ValueError('excessive conversion drift')
+
+
+if __name__ == '__main__':
+    verify()

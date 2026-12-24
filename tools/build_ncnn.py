@@ -32,10 +32,13 @@ if args.arm64:
     options.append('-DCMAKE_TOOLCHAIN_FILE=' + str(Path('cmake/arm64.cmake').resolve()))
 for name in 'OPENMP VULKAN PIXEL BUILD_EXAMPLES BUILD_TOOLS BUILD_BENCHMARK INT8 BF16 ARM82 RUNTIME_CPU'.split():
     options.append(f'-DNCNN_{name}=OFF')
-keep = 'input convolution pooling relu padding packing flatten innerproduct reshape split cast crop'.split()
+if args.arm64:
+    options.extend(['-DNCNN_OPENMP=ON', '-DNCNN_SIMPLEOMP=ON'])
+keep = ('binaryop concat convolutiondepthwise gemm hardsigmoid hardswish layernorm '
+        'multiheadattention permute softmax squeeze swish matmul sigmoid input convolution '
+        'pooling relu padding packing flatten innerproduct reshape split cast crop').split()
 for layer in re.findall(r'^ncnn_add_layer\((\w+)', (source / 'src/CMakeLists.txt').read_text(), re.M):
-    if layer.lower() not in keep:
-        options.append(f'-DWITH_LAYER_{layer.lower()}=OFF')
+    options.append(f'-DWITH_LAYER_{layer.lower()}={"ON" if layer.lower() in keep else "OFF"}')
 build.mkdir(exist_ok=True)
 subprocess.run(['cmake', '-S', source.resolve(), '-B', build.resolve(), *options], cwd=build, check=True)
 subprocess.run(['cmake', '--build', build, '-j3'], check=True)

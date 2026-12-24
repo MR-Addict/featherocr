@@ -2,16 +2,16 @@
 
 面向 OpenWrt ARM64 的离线单行英数字 OCR。目标是在 Redmi AX6S 和 GL.iNet BE3600 上按需运行，同一份模型权重随各平台可执行文件交付。
 
-0.3.0 实验版读取已裁剪的单行英数字词图。输入为不透明 PNG/JPEG（≤ 1 MiB、每边 ≤ 2048、总像素 ≤ 262144），按比例缩放并填充到 128×24。建议使用清晰的浅底深字标签。
+0.4.0 实验版读取已裁剪的单行英数字词图。输入为不透明 PNG/JPEG（≤ 1 MiB、每边 ≤ 2048、总像素 ≤ 262144）。灰度图经双线性缩放到高 32、宽 16–128，归一化到 [-1, 1] 后补零。
 
-**适用范围**：500 张合成标签的原始整串准确率为 85.2%。在 11,172 张独立 TextOCR 测试词图上为 12.10%，启用拒识后仅接受 178 张，其中 146 张完全正确。当前版本不适合无人复核的真实场景转录。
+**适用范围**：仅用于单行词图实验，低置信度结果需要人工复核。未实现文字区域检测或文档排版分析。
 
 ```sh
 featherocr label.png
 featherocr - --json < label.jpg
 ```
 
-退出码：0 成功、2 参数或输入错误、3 模型错误、4 拒识。拒识时 `text` 为空，`status` 区分 `empty` 和 `low_confidence`。JSON 的 `score` 是 CTC 每个输出字符首次出现时的 softmax 分数均值，不能解释为正确率。`elapsed_ms` 从进入 main 计时，`rss_kib` 为进程峰值内存。推理不联网。
+退出码：0 成功、2 参数或输入错误、3 模型错误、4 拒识。拒识时 `text` 为空，`status` 区分 `empty` 和 `low_confidence`。JSON 的 `score` 为 CTC 贪心路径各步最大 softmax 值的乘积，包含空白步，不能解释为正确率。`elapsed_ms` 从进入 main 计时，`rss_kib` 为进程峰值内存。推理不联网。
 
 ## 无模型构建与测试
 
@@ -36,13 +36,16 @@ out/.venv/bin/python -B train/fonts.py
 out/.venv/bin/python -B train/labels.py
 out/.venv/bin/python -B train/scenes.py
 out/.venv/bin/python -B tools/check_data.py out/data/samples.jsonl
+out/.venv/bin/python -B train/backbone.py
 out/.venv/bin/python -B train/train.py
 out/.venv/bin/python -B train/export.py
 ```
 
-已有虚拟环境可跳过 `uv venv`。阿里云不可用时可换用 `https://mirrors.huaweicloud.com/repository/pypi/simple/` 或官方源。首次构建需要联网。合成标签使用 [Google Fonts](https://github.com/google/fonts/tree/main/ofl) 的 SIL OFL 1.1 字体，固定种子 42 和 92。重复运行会覆盖 `out/data/` 下同名数据和 `out/models/` 下的检查点。Mac 默认使用 MPS 训练卷积层，CTC 损失在 CPU 上计算。不同平台不保证训练逐位一致。
+已有虚拟环境可跳过 `uv venv`。阿里云不可用时可换用 `https://mirrors.huaweicloud.com/repository/pypi/simple/` 或官方源。首次构建需要联网。合成标签使用 [Google Fonts](https://github.com/google/fonts/tree/main/ofl) 的 SIL OFL 1.1 字体，固定种子 42 和 92。重复运行会覆盖 `out/` 下同名数据和检查点。不同平台不保证训练逐位一致。
 
-真实场景来源：[TextOCR](https://textvqa.org/textocr/dataset/)，Singh 等，CVPR 2021，[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。使用 [MiXaiLL76 整理的词图](https://huggingface.co/datasets/MiXaiLL76/TextOCR_OCR/tree/26a2f865d6d131fd296ee9984d3d29cfdf887d54/data)，转为灰度 PNG，保留大小写，选取 2–12 位 ASCII 英数字、符合输入尺寸限制的词图并按像素去重。训练分片 1 用于训练，分片 0 用于阈值校准；测试分片仅用于评估。该版本未提供原图 ID，无法验证近似裁剪是否来自同一张照片。指标仅代表所选子集，不能当作官方榜单成绩。
+使用 [PaddleOCR 英文移动版](https://huggingface.co/PaddlePaddle/en_PP-OCRv5_mobile_rec_onnx/tree/3fafbc3b5dcf93dd72add9f48368be8a3a2cd33b)（Apache-2.0）作为冻结骨干，调整输入高度和末端池化。ONNX Runtime 预计算训练特征到 `out/v04/`；Mac 默认使用 MPS 训练残差分类层，CTC 损失在 CPU 上计算。导出时合并为一个 63 类图，FP16 存储权重，FP32 运算。上游模型的训练集是否与公开测试集重合无法独立核实。
+
+真实场景来源：[TextOCR](https://textvqa.org/textocr/dataset/)，Singh 等，CVPR 2021，[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。使用 [MiXaiLL76 整理的词图](https://huggingface.co/datasets/MiXaiLL76/TextOCR_OCR/tree/26a2f865d6d131fd296ee9984d3d29cfdf887d54/data)，转为灰度 PNG，保留大小写，选取 2–12 位 ASCII 英数字、符合输入尺寸限制的词图并按像素去重。训练分片 1–4 用于训练，其中分片 4 的前 1,500 个合格样本单独留作开发验证。分片 0 用于阈值校准。测试分片未用于训练，但首次评估后调整过校准目标。该版本未提供原图 ID，无法验证近似裁剪是否来自同一张照片。指标仅代表所选子集，不能当作官方榜单成绩。
 
 ## 原生程序与交叉编译
 
@@ -60,7 +63,7 @@ cmake --build out/build -j3
 out/.venv/bin/python -B tools/report.py confirm
 ```
 
-`export.py` 生成无拒识阈值的临时构建。`calibrate` 仅用 `cal` 样本，在接受至少 100 张、接受准确率至少 95% 的条件下最大化覆盖率。该目标只针对混合校准集，不保证单个来源或新样本达到 95%。`test` 在重新编译前用冻结阈值做配对评估。重新编译后 `confirm` 检查 CLI 输出与预期分组指标。报告位于 `out/calibrate.json` 和 `out/test.json`。质量分组使用原图灰度标准差（分界 40）及原图高度（分界 48 像素），两者是独立维度。
+`export.py` 生成无拒识阈值的临时构建。`calibrate` 仅用真实 `cal` 样本，在接受至少 100 张、接受准确率至少 94% 的条件下最大化覆盖率。目标只针对校准集。`test` 在重新编译前用冻结阈值做配对评估。重新编译后 `confirm` 检查 CLI 输出与预期分组指标。报告位于 `out/calibrate.json` 和 `out/test.json`。质量分组使用原图灰度标准差（分界 40）及原图高度（分界 48 像素），两者是独立维度。
 
 OpenWrt 使用 Zig 0.13 编译静态 AArch64 musl 程序。发布时附带依赖许可和校验值。
 

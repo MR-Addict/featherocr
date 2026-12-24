@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(FeatherOCR VERSION 0.3.0 LANGUAGES CXX)
+project(FeatherOCR VERSION 0.4.0 LANGUAGES CXX)
 
 add_executable(featherocr src/main.cpp)
 target_compile_features(featherocr PRIVATE cxx_std_17)

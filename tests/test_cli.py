@@ -25,9 +25,11 @@ class CliTest(unittest.TestCase):
             self.assertFalse(result.stdout)
 
     def test_blank(self):
-        for fmt in ['PNG', 'JPEG']:
+        for fmt, value in [('PNG', 255), ('JPEG', 255), ('PNG', 0), ('PNG', 127)]:
             buf = io.BytesIO()
-            Image.new('L', (128, 24), 255).save(buf, format=fmt)
+            Image.new('L', (128, 24), value).save(buf, format=fmt)
             result = self.read(buf.getvalue())
             self.assertEqual(result.returncode, 4)
-            self.assertEqual(json.loads(result.stdout)['text'], '')
+            output = json.loads(result.stdout)
+            self.assertEqual(output['text'], '')
+            self.assertEqual(output['status'], 'empty')

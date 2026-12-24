@@ -16,6 +16,9 @@ SHARDS = {
     'test': ('test-00000-of-00001', '2937113192190fd0ad3ea51cec93c8d116970369a20d003cd530eaa2531940d2'),
     'cal': ('train-00000-of-00005', '7479290d2f30a595000c28c9decbf598b8fe01a21870b22ccc622bc87d577815'),
     'train': ('train-00001-of-00005', 'de1b1f7ce8e735ec61f0813cdb6b743e1f9983a237020a39c9b43f4a9d4cb42a'),
+    'train2': ('train-00002-of-00005', '8734bda237ea0541758a84d6f9fa14214a49653579ce568c14ee57a5750b68e5'),
+    'train3': ('train-00003-of-00005', 'b9297a8cc6fa0c1972ff513a88236e10d2f2160b143e8c5a956e604111ead26c'),
+    'train4': ('train-00004-of-00005', 'f0d91c71a6adc2a75dbda6af370b1e13ec6ffa642e3e1375f536824c3c0133e4'),
 }
 
 
@@ -52,8 +55,9 @@ def prepare():
                     uid = f'scene-{split}-{counts["total"]}'
                     rel = f'scenes/{uid}.png'
                     gray.save(ROOT / rel, compress_level=1)
+                    subset = 'train' if split.startswith('train') else split
                     print(json.dumps(dict(id=uid, source='textocr', path=rel, text=text,
-                                          split=split, group=uid)), file=manifest)
+                                          split=subset, group=uid)), file=manifest)
                     counts['kept'] += 1
             print(split, counts, flush=True)
 
