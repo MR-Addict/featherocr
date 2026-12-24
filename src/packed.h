@@ -30,3 +30,23 @@ public:
 };
 
 inline ncnn::Layer* make_packed(void*) { return new Packed; }
+
+// The input already has only 16 bits. Tabulate the same tanh approximation
+// once at export instead of evaluating it for each pixel in every block.
+class LookupGelu final : public ncnn::Layer {
+public:
+    LookupGelu() {
+        one_blob_only = support_inplace = support_packing = support_bf16_storage = true;
+    }
+    int forward_inplace(ncnn::Mat& tensor, const ncnn::Option&) const override {
+        if (tensor.elembits() != 16) return -100;
+        const int count = tensor.w * tensor.h * tensor.d * tensor.elempack;
+        for (int c = 0; c < tensor.c; ++c) {
+            unsigned short* ptr = tensor.channel(c);
+            for (int i = 0; i < count; ++i) ptr[i] = gelu_table[ptr[i]];
+        }
+        return 0;
+    }
+};
+
+inline ncnn::Layer* make_gelu(void*) { return new LookupGelu; }

@@ -63,6 +63,7 @@ Reading recognize(std::istream& stream) {
     if (input.empty()) return {};
     ncnn::Net net;
     net.register_custom_layer("Packed", make_packed);
+    net.register_custom_layer("LookupGelu", make_gelu);
     net.opt.use_bf16_storage = true;
     // Reserve a core for forwarding on four-core routers.
     net.opt.num_threads = sysconf(_SC_NPROCESSORS_ONLN) >= 4 ? 3 : 2;
@@ -74,15 +75,11 @@ Reading recognize(std::istream& stream) {
     if (ex.input("in0", input) || ex.extract("out0", output) || output.c != 1 ||
         output.h != 16 || output.w != sizeof alphabet || output.elempack != 1)
         throw std::runtime_error("invalid model output");
-    auto result = decode(output.h, alphabet, [&](int c, int t) { return output.row(t)[c]; });
-    if (result.text.empty()) return result;
-    std::string key = result.text;
-    for (auto& c : key) if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
-    auto entry = std::lower_bound(std::begin(vocabulary), std::end(vocabulary), key,
-        [](const Entry& e, std::string_view k) { return e.text < k; });
-    unsigned count = entry != std::end(vocabulary) && entry->text == key ? entry->count : 0;
-    // Compensate for longer CTC paths and use a bounded in-domain frequency prior.
-    double weighted = result.score * (1+count) * (1+key.size());
-    result.score = weighted / (1 - result.score + weighted);
-    return result;
+    auto frequency = [](std::string key) {
+        for (auto& c : key) if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+        auto entry = std::lower_bound(std::begin(vocabulary), std::end(vocabulary), key,
+            [](const Entry& e, std::string_view k) { return e.text < k; });
+        return entry != std::end(vocabulary) && entry->text == key ? entry->count : 0;
+    };
+    return beam_decode(output.h, alphabet, [&](int c, int t) { return output.row(t)[c]; }, frequency);
 }

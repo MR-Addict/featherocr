@@ -64,7 +64,7 @@ def measure(host):
                  peak_kib=max(rss), differences=differences)
     print(stats)
     (ROOT/f'{host}.json').write_text(json.dumps(stats, indent=2))
-    if stats['p95'] > 120 or max(rss) > 15360 or min(rss) <= 0 or differences:
+    if stats['p95'] > 100 or max(rss) > 12288 or min(rss) <= 0 or differences:
         raise SystemExit('device acceptance check failed')
 
 

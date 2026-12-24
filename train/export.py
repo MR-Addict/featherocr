@@ -1,6 +1,8 @@
 """Fold the vocabulary into the graph and prepack pointwise kernels for NEON."""
 
 import struct
+import gzip
+import json
 import subprocess
 from collections import Counter
 from pathlib import Path
@@ -16,11 +18,21 @@ OUT = Path('out/models')
 
 
 def vocabulary():
-    # Use case-folded training counts only for rejection; never replace decoded text.
+    # Never count validation, calibration, or development photographs.
     counts = Counter(r['text'].lower() for r in rows('train', ('scenes',))
                      if not r['id'].startswith('scene-train4-'))
-    assert all(word.isascii() and word.isalnum() for word in counts)
-    return sorted((word, min(n,5)) for word,n in counts.items())
+    with gzip.open(WORK/'train.jsonl.gz') as stream:
+        photos = json.load(stream)['annotations']
+    for photo in photos:
+        if int(photo['image_id'],16) % 10 < 2:
+            continue
+        for paragraph in photo['paragraphs']:
+            for line in paragraph['lines']:
+                for word in line['words']:
+                    text = word['text']
+                    if word['legible'] and text and text.isascii() and text.isalpha() and 2 <= len(text) <= 12:
+                        counts[text.lower()] += 1
+    return sorted((word, min(n,50)) for word,n in counts.items() if word.isalpha() and n >= 3)
 
 
 def pack(graph, data):
@@ -31,7 +43,7 @@ def pack(graph, data):
         fields = line.split()
         layer = fields[0]
         if layer == 'GELU':
-            lines[index] += ' 0=1'
+            lines[index] = line.replace('GELU', 'LookupGelu', 1)
         if layer in ('MultiHeadAttention', 'Gemm', 'LayerNorm', 'InnerProduct'):
             break  # The remaining context encoder uses standard NCNN storage.
         if layer not in ('Convolution', 'ConvolutionDepthWise'):
@@ -65,10 +77,18 @@ def pack(graph, data):
     return '\n'.join(lines)+'\n', result
 
 
-def export():
+def gelu_table():
+    x = (np.arange(65536, dtype=np.uint32) << 16).view(np.float32).astype('f8')
+    with np.errstate(invalid='ignore'):
+        y = .5*x*(1 + np.tanh(.79788452*(x + .044715*x*x*x)))
+    return y.astype('f4').view('u4') >> 16
+
+
+def export(checkpoint='reader'):
     model = Reader().eval()
-    model.load_state_dict(torch.load(WORK/'reader.pt', map_location='cpu', weights_only=True))
+    model.load_state_dict(torch.load(WORK/f'{checkpoint}.pt', map_location='cpu', weights_only=True))
     OUT.mkdir(exist_ok=True)
+    (OUT/'checkpoint.txt').write_text(checkpoint+'\n')
     onnx.save(model.export(), OUT/'labels.onnx')
     subprocess.run([Path('out/.venv/bin/pnnx').resolve(), 'labels.onnx',
                     'inputshape=[1,3,32,128]', 'fp16=0'], cwd=OUT, check=True)
@@ -79,6 +99,10 @@ def export():
     (OUT/'threshold.h').write_text('constexpr double threshold = 0;\n')
     with (OUT/'weights.h').open('w') as header:
         print(f'constexpr char alphabet[] = "{ALPHABET}";', file=header)
+        print('constexpr unsigned short gelu_table[] = {', file=header)
+        for block in np.split(gelu_table(), 1024):
+            print(','.join(map(str, block))+',', file=header)
+        print('};', file=header)
         print('constexpr struct Entry { char text[13]; unsigned char count; } vocabulary[] = {', file=header)
         for word, count in vocabulary():
             print(f'{{"{word}",{count}}},', file=header)
@@ -91,4 +115,8 @@ def export():
 
 
 if __name__ == '__main__':
-    export()
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    variants = [f'domain-{arm}{suffix}' for arm in ('easy','hard','focus') for suffix in ('','-2','-3')]
+    parser.add_argument('--checkpoint', choices=['reader','clean','hard','focus',*variants], default='reader')
+    export(parser.parse_args().checkpoint)

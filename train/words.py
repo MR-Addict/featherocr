@@ -39,5 +39,12 @@ def prepare_textocr():
     prepare([(ROOT/r['path'],r['text']) for r in rows('train', ('samples','extra'))], 'synthetic')
 
 
+def prepare_hiertext():
+    with (WORK/'train.jsonl').open() as stream:
+        items = [r for r in map(json.loads, stream) if r['split'] == 'train']
+    prepare([(WORK/'train'/(r['id']+'.png'), r['text']) for r in items], 'train')
+
+
 if __name__ == '__main__':
     prepare_textocr()
+    prepare_hiertext()
