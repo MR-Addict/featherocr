@@ -10,9 +10,57 @@ type EngineState =
 
 const STATUS_LABEL: Record<OcrResult['status'], string> = {
   ok: '已识别',
-  low_confidence: '低置信度已拒识',
-  empty: '未检测到文字',
+  low_confidence: '已拒识',
+  empty: '无文字',
 };
+
+function BrandMark() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+      />
+      <path
+        d="M8.5 12h7M11 8.5l-2.5 7M15.5 8.5L13 15.5"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function CopyIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <rect x="9" y="9" width="11" height="11" rx="2" stroke="currentColor" strokeWidth="1.8" />
+      <path
+        d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+function CheckIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M5 13l4 4L19 7"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
 
 export function App() {
   const [engineState, setEngineState] = useState<EngineState>({ kind: 'loading' });
@@ -60,7 +108,13 @@ export function App() {
   }, []);
 
   const runOnBlob = useCallback(
-    async (blob: Blob, label: string, displayUrl: string, isObjectUrl: boolean, sampleId: string | null) => {
+    async (
+      blob: Blob,
+      label: string,
+      displayUrl: string,
+      isObjectUrl: boolean,
+      sampleId: string | null
+    ) => {
       if (engineState.kind !== 'ready') return;
       const runId = ++runIdRef.current;
       setError(null);
@@ -114,7 +168,6 @@ export function App() {
     [engineState, runOnBlob]
   );
 
-  // Support Ctrl/Cmd+V image paste anywhere on the page
   useEffect(() => {
     const onPaste = (event: ClipboardEvent) => {
       const items = event.clipboardData?.items;
@@ -148,22 +201,36 @@ export function App() {
   const isReady = engineState.kind === 'ready';
   const scorePct = result ? Math.round(result.score * 1000) / 10 : 0;
   const thresholdPct = result ? Math.round(result.threshold * 1000) / 10 : 0;
+  const hasContent = Boolean(error || previewUrl || isRunning || result);
 
   return (
     <div className="page">
       <header className="header">
         <div className="brand">
-          <div className="logo" aria-hidden="true">F</div>
+          <div className="logo">
+            <BrandMark />
+          </div>
           <div>
             <h1>FeatherOCR</h1>
-            <p className="subtitle">轻羽 OCR · 浏览器端本地单行英文与数字识别</p>
+            <p className="subtitle">浏览器本地单行识别 · 图片不会上传</p>
           </div>
         </div>
-        <div className="header-meta">
-          <span className="privacy-pill">
-            <span className="dot" aria-hidden="true" />
-            纯浏览器本地推理 · 图片不会上传
-          </span>
+        <nav className="header-nav">
+          {engineState.kind === 'loading' && (
+            <span className="engine-pill loading">
+              <span className="spinner" aria-hidden="true" />
+              加载中
+            </span>
+          )}
+          {engineState.kind === 'ready' && (
+            <span className="engine-pill ready">
+              <span className="dot" aria-hidden="true" />
+              本地就绪
+            </span>
+          )}
+          {engineState.kind === 'error' && (
+            <span className="engine-pill error">加载失败</span>
+          )}
           <a
             className="text-link"
             href="https://github.com/MR-Addict/featherocr"
@@ -180,74 +247,166 @@ export function App() {
           >
             Releases
           </a>
-        </div>
+        </nav>
       </header>
 
       <main className="main">
-        <section className="engine-bar" aria-live="polite">
-          {engineState.kind === 'loading' && (
-            <span className="engine-status loading">
-              <span className="spinner" aria-hidden="true" />
-              正在加载本地 ONNX 模型与 WebAssembly 运行时…
-            </span>
-          )}
-          {engineState.kind === 'ready' && (
-            <span className="engine-status ready">
-              模型已就绪 · v{engineState.engine.config.version} · {engineState.engine.config.input_width}×
-              {engineState.engine.config.input_height} 纯视觉 CTC · 拒识阈值{' '}
-              {engineState.engine.config.threshold.toFixed(3)}
-            </span>
-          )}
-          {engineState.kind === 'error' && (
-            <span className="engine-status error">{engineState.message}</span>
-          )}
-        </section>
+        {engineState.kind === 'error' && (
+          <div className="error-box">{engineState.message}</div>
+        )}
 
-        <section
-          className={`dropzone ${isDragging ? 'dragging' : ''} ${!isReady ? 'disabled' : ''}`}
-          onDragOver={(e) => {
-            e.preventDefault();
-            if (isReady) setIsDragging(true);
-          }}
-          onDragLeave={() => setIsDragging(false)}
-          onDrop={(e) => {
-            e.preventDefault();
-            setIsDragging(false);
-            if (!isReady) return;
-            const file = e.dataTransfer.files?.[0];
-            if (file) handleFile(file);
-          }}
-          onClick={() => isReady && fileInputRef.current?.click()}
-          role="button"
-          tabIndex={isReady ? 0 : -1}
-          onKeyDown={(e) => {
-            if (isReady && (e.key === 'Enter' || e.key === ' ')) {
+        <section className={`workspace ${hasContent ? 'has-result' : ''}`}>
+          <div
+            className={`dropzone ${isDragging ? 'dragging' : ''} ${!isReady ? 'disabled' : ''}`}
+            onDragOver={(e) => {
               e.preventDefault();
-              fileInputRef.current?.click();
-            }
-          }}
-          aria-label="上传或拖拽单行文字图片"
-        >
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/png,image/jpeg"
-            hidden
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (file) handleFile(file);
-              e.target.value = '';
+              if (isReady) setIsDragging(true);
             }}
-          />
-          <div className="dropzone-icon" aria-hidden="true">↑</div>
-          <p className="dropzone-title">点击上传、拖拽或直接粘贴单行文字图片</p>
-          <p className="dropzone-hint">支持 PNG / JPEG · 文件 ≤ 1 MiB · 每边 ≤ 2048 px · 总像素 ≤ 262,144</p>
+            onDragLeave={() => setIsDragging(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setIsDragging(false);
+              if (!isReady) return;
+              const file = e.dataTransfer.files?.[0];
+              if (file) handleFile(file);
+            }}
+            onClick={() => isReady && fileInputRef.current?.click()}
+            role="button"
+            tabIndex={isReady ? 0 : -1}
+            onKeyDown={(e) => {
+              if (isReady && (e.key === 'Enter' || e.key === ' ')) {
+                e.preventDefault();
+                fileInputRef.current?.click();
+              }
+            }}
+            aria-label="上传、拖拽或粘贴单行文字图片"
+          >
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/png,image/jpeg"
+              hidden
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) handleFile(file);
+                e.target.value = '';
+              }}
+            />
+
+            {previewUrl ? (
+              <div className="preview-stage">
+                <img src={previewUrl} alt={activeLabel || '待识别图片'} />
+                <div className="preview-caption">
+                  <span>{activeLabel}</span>
+                  <span className="replace-hint">· 点击或拖拽替换</span>
+                </div>
+              </div>
+            ) : (
+              <div className="dropzone-empty">
+                <div className="dropzone-icon" aria-hidden="true">↑</div>
+                <p className="dropzone-title">点击上传、拖拽或粘贴图片</p>
+                <p className="dropzone-hint">PNG / JPEG · ≤ 1 MiB · 单行英文或数字</p>
+              </div>
+            )}
+          </div>
+
+          {hasContent && (
+            <div className="result-panel" aria-live="polite">
+              <div className="result-header">
+                <span className="result-label">识别结果</span>
+                {result && (
+                  <span className={`status-badge status-${result.status}`}>
+                    {STATUS_LABEL[result.status]}
+                  </span>
+                )}
+              </div>
+
+              {error && <div className="error-box">{error}</div>}
+
+              {isRunning && (
+                <div className="running-row">
+                  <span className="spinner" aria-hidden="true" />
+                  正在识别…
+                </div>
+              )}
+
+              {!isRunning && result && (
+                <div className="result-body" key={`${activeLabel}-${result.elapsedMs}`}>
+                  <div className="output-area">
+                    {result.status === 'ok' ? (
+                      <div className="output-ok">
+                        <code className="output-text">{result.text}</code>
+                        <button
+                          type="button"
+                          className={`icon-copy-btn ${copied ? 'copied' : ''}`}
+                          onClick={() => void onCopy()}
+                          aria-label={copied ? '已复制' : '复制结果'}
+                          title={copied ? '已复制' : '复制结果'}
+                        >
+                          {copied ? <CheckIcon /> : <CopyIcon />}
+                        </button>
+                      </div>
+                    ) : result.status === 'low_confidence' ? (
+                      <div className="output-reject">
+                        <p>分数低于阈值 {result.threshold.toFixed(3)}，已拒识为空。</p>
+                        <button
+                          type="button"
+                          className="candidate-toggle"
+                          onClick={() => setShowCandidate((v) => !v)}
+                        >
+                          {showCandidate ? '隐藏候选' : '查看候选'}
+                        </button>
+                        {showCandidate && (
+                          <div className="candidate-box">
+                            <code>{result.candidate}</code>
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="output-reject">
+                        <p>未识别到有效文字。</p>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="score-block">
+                    <div className="score-head">
+                      <span>置信度</span>
+                      <strong>{result.score.toFixed(4)}</strong>
+                    </div>
+                    <div
+                      className="score-track"
+                      title={`拒识阈值 ${result.threshold.toFixed(3)}`}
+                    >
+                      <div
+                        className={`score-fill status-${result.status}`}
+                        style={{ width: `${Math.min(100, Math.max(0, scorePct))}%` }}
+                      />
+                      <div
+                        className="score-threshold"
+                        style={{ left: `${Math.min(100, Math.max(0, thresholdPct))}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="meta-row">
+                    <span>{result.elapsedMs.toFixed(1)} ms</span>
+                    <span className="sep">·</span>
+                    <span>
+                      {result.sourceWidth}×{result.sourceHeight} →{' '}
+                      {result.resizedWidth > 0 ? `${result.resizedWidth}×${result.inputHeight}` : '跳过'}
+                    </span>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </section>
 
         <section className="samples-section">
           <div className="section-head">
-            <h2>典型场景示例</h2>
-            <span>点击即刻在浏览器本地识别</span>
+            <h2>示例图片</h2>
+            <span>点击即刻在本地识别</span>
           </div>
           <div className="samples-grid">
             {SAMPLES.map((sample) => (
@@ -262,125 +421,19 @@ export function App() {
                   <img src={sample.url} alt={sample.title} loading="lazy" />
                 </div>
                 <div className="sample-info">
-                  <span className="sample-category">{sample.category}</span>
                   <strong>{sample.title}</strong>
-                  <span className="sample-desc">{sample.description}</span>
+                  <span className="sample-category">{sample.category}</span>
                 </div>
               </button>
             ))}
           </div>
         </section>
-
-        {(error || previewUrl || isRunning) && (
-          <section className="result-card" aria-live="polite">
-            <div className="result-header">
-              <div>
-                <span className="result-label">识别结果</span>
-                {activeLabel && <span className="result-source"> · {activeLabel}</span>}
-              </div>
-              {result && (
-                <span className={`status-badge status-${result.status}`}>
-                  {STATUS_LABEL[result.status]}
-                </span>
-              )}
-            </div>
-
-            {error && <div className="error-box">{error}</div>}
-
-            {previewUrl && (
-              <div className="preview-box">
-                <img src={previewUrl} alt={activeLabel || '待识别图片'} />
-              </div>
-            )}
-
-            {isRunning && (
-              <div className="running-row">
-                <span className="spinner" aria-hidden="true" />
-                正在本地推理…
-              </div>
-            )}
-
-            {!isRunning && result && (
-              <>
-                <div className="output-panel">
-                  {result.status === 'ok' ? (
-                    <div className="output-ok">
-                      <code className="output-text">{result.text}</code>
-                      <button type="button" className="copy-btn" onClick={() => void onCopy()}>
-                        {copied ? '已复制' : '复制'}
-                      </button>
-                    </div>
-                  ) : result.status === 'low_confidence' ? (
-                    <div className="output-reject">
-                      <p>置信度低于阈值（{result.threshold.toFixed(3)}），结果已拒识为空。</p>
-                      <button
-                        type="button"
-                        className="candidate-toggle"
-                        onClick={() => setShowCandidate((v) => !v)}
-                      >
-                        {showCandidate ? '隐藏候选文本' : '查看候选文本（供人工复核）'}
-                      </button>
-                      {showCandidate && (
-                        <div className="candidate-box">
-                          <span>candidate：</span>
-                          <code>{result.candidate}</code>
-                        </div>
-                      )}
-                    </div>
-                  ) : (
-                    <div className="output-reject">
-                      <p>未识别到有效文字内容（纯色背景或无明显字符）。</p>
-                    </div>
-                  )}
-                </div>
-
-                <div className="metrics">
-                  <div className="metric metric-score">
-                    <div className="metric-top">
-                      <span>序列分数 score</span>
-                      <strong>{result.score.toFixed(4)}</strong>
-                    </div>
-                    <div className="score-track" aria-hidden="true">
-                      <div
-                        className={`score-fill status-${result.status}`}
-                        style={{ width: `${Math.min(100, Math.max(0, scorePct))}%` }}
-                      />
-                      <div
-                        className="score-threshold"
-                        style={{ left: `${Math.min(100, Math.max(0, thresholdPct))}%` }}
-                        title={`阈值 ${result.threshold.toFixed(3)}`}
-                      />
-                    </div>
-                  </div>
-                  <div className="metric">
-                    <span className="metric-key">本地耗时</span>
-                    <strong>{result.elapsedMs.toFixed(1)} ms</strong>
-                  </div>
-                  <div className="metric">
-                    <span className="metric-key">尺寸变换</span>
-                    <strong>
-                      {result.sourceWidth}×{result.sourceHeight} →{' '}
-                      {result.resizedWidth > 0 ? `${result.resizedWidth}×${result.inputHeight}` : '跳过'}
-                    </strong>
-                  </div>
-                  <div className="metric">
-                    <span className="metric-key">模型版本</span>
-                    <strong>v{result.modelVersion}</strong>
-                  </div>
-                </div>
-              </>
-            )}
-          </section>
-        )}
       </main>
 
       <footer className="footer">
         <p>
-          仅识别已裁剪、方向正确的单行英文与数字（<code>0–9</code>、<code>A–Z</code>、<code>a–z</code>
-          ），区分大小写并保留前导零。<code>score</code> 仅用于拒识，不能当作识别正确的概率。
-        </p>
-        <p className="footer-sub">
-          基于 ONNX Runtime Web（单线程 WASM）完全离线推理 · 示例图来自 7SEG_OCR、ICDAR 2015、IIIT5K 等公开数据集
+          识别 <code>0–9</code>、<code>A–Z</code>、<code>a–z</code>，区分大小写并保留前导零 ·{' '}
+          <code>score</code> 仅用于拒识 · ONNX Runtime Web 离线推理
         </p>
       </footer>
     </div>
