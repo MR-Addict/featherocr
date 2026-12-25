@@ -43,9 +43,12 @@ def convert(graph, data, arm):
                     for k in range(start, start+stride):
                         result.extend(struct.pack('<8H', *((w+32768)>>16 for w in weights[k:k+8*stride:stride])))
             else:
-                result.extend(bytes(4))
+                # NCNN native BF16 tag: same rounded values, half the bytes.
+                result.extend(struct.pack('<I', 0x01348B83))
                 for w in weights:
-                    result.extend(struct.pack('<I', (w+32768) & 0xffff0000))
+                    result.extend(struct.pack('<H', ((w+32768) >> 16) & 0xffff))
+                if count % 2:
+                    result.extend(bytes(2))
             if arm:
                 lines[i] = line.replace('Convolution', 'Packed', 1)
         else:
@@ -73,11 +76,15 @@ def generate(source, dest, arm, version):
     config = json.loads((source/'config.json').read_text())
     if config.get('decoder') == 'visual':
         threshold = config.get('threshold')
+        stretch = config.get('stretch', 1.0)
         if (config.get('version') != version
                 or config.get('alphabet') != string.digits+string.ascii_letters
-                or config.get('input_width') != 224 or config.get('input_height') != 48
+                or config.get('input_width') != 224
+                or config.get('input_height') not in (32, 48)
                 or (type(threshold) not in (int, float) or not math.isfinite(threshold)
-                    or not 0 < threshold < 1)):
+                    or not 0 < threshold < 1)
+                or (type(stretch) not in (int, float) or not math.isfinite(stretch)
+                    or not stretch > 0)):
             raise ValueError('incompatible model configuration')
         graph, weights = convert((source/'featherocr.param').read_text(),
                                  (source/'featherocr.bin').read_bytes(), arm)
@@ -86,6 +93,7 @@ def generate(source, dest, arm, version):
         with (dest/'weights.h').open('w') as f:
             print('#define FEATHER_VISUAL_V07 1', file=f)
             print(f"constexpr int input_width = {config['input_width']}, input_height = {config['input_height']};",file=f)
+            print(f'constexpr double input_stretch = {stretch};', file=f)
             print(f'constexpr char alphabet[] = "{config["alphabet"]}";', file=f)
             print('constexpr unsigned short gelu_table[] = {', file=f)
             table = list(gelu_table())

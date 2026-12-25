@@ -1,6 +1,6 @@
 # FeatherOCR · 轻羽 OCR
 
-离线识别单行英文字母和数字，区分大小写，保留前导零。每个可执行文件都内嵌模型，运行时无需 Python、GPU 或网络。v0.8.0 引入真实背景贴图增强与七段码/LCD 训练数据，显著提升发光数码管、场景数字和实拍仪表识别率，并保持真实无文字背景零误报。
+离线识别单行英文字母和数字，区分大小写，保留前导零。每个可执行文件都内嵌模型，运行时无需 Python、GPU 或网络。v0.9.0 改为 `224×32` 单视图纯视觉 CTC 模型并优化解码与 AMD64 运行库，在保持识别准确率的同时降低延迟和体积，延续对发光数码管、场景数字和实拍仪表的支持并保持真实无文字背景零误报。
 
 ## 下载
 
@@ -10,7 +10,7 @@
 | Linux | AMD64 / x86_64 | [featherocr-linux-amd64](https://github.com/MR-Addict/featherocr/releases/latest/download/featherocr-linux-amd64) |
 | macOS | Apple Silicon | [featherocr-macos-arm64](https://github.com/MR-Addict/featherocr/releases/latest/download/featherocr-macos-arm64) |
 
-用 `uname -m` 查看架构。`aarch64` 对应 ARM64，`x86_64` 对应 AMD64。请从[同一版本](https://github.com/MR-Addict/featherocr/releases/tag/v0.8.0)下载可执行文件和 `SHA256SUMS`。在改名前用 `sha256sum featherocr-linux-arm64` 或 `shasum -a 256 featherocr-macos-arm64` 核对对应文件的摘要。直接运行只需一个可执行文件。
+用 `uname -m` 查看架构。`aarch64` 对应 ARM64，`x86_64` 对应 AMD64。请从[同一版本](https://github.com/MR-Addict/featherocr/releases/tag/v0.9.0)下载可执行文件和 `SHA256SUMS`。在改名前用 `sha256sum featherocr-linux-arm64` 或 `shasum -a 256 featherocr-macos-arm64` 核对对应文件的摘要。直接运行只需一个可执行文件。
 
 ## 使用
 
@@ -39,7 +39,7 @@ chmod +x featherocr
 
 - 请先摆正文字并紧贴整行裁剪，保留完整笔画。建议使用清晰的 2～12 位短串。竖排、反向、弯曲、反光、模糊及特殊字体可能误识或漏字。
 - 只输出 `0–9`、`A–Z`、`a–z`。小数点、负号和分隔符可能丢失。`0/O/o`、`1/I/l` 容易混淆，仪表和设备编号即使返回 `ok` 也可能读错，请结合业务规则或人工复核。
-- 相较 v0.6.0，改为单视图 `224×48` 纯视觉 CTC 推理，仅以完整序列概率作为拒识分数 `score`，移除内置词表与双视图逻辑，文件更小、推理更快。不同 CPU 的浮点计算存在微小差异，升级时请使用目标设备和实际图片验证，不要沿用旧版自定义分数阈值。
+- 相较 v0.6.0，改为单视图纯视觉 CTC 推理，仅以完整序列概率作为拒识分数 `score`，移除内置词表与双视图逻辑，文件更小、推理更快；v0.9.0 起输入尺寸为 `224×32`。不同 CPU 的浮点计算存在微小差异，升级时请使用目标设备和实际图片验证，不要沿用旧版自定义分数阈值。
 
 ## 从源码构建
 

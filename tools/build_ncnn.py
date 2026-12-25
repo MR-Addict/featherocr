@@ -37,7 +37,15 @@ for name in 'OPENMP VULKAN PIXEL BUILD_EXAMPLES BUILD_TOOLS BUILD_BENCHMARK BENC
 if target != 'host':
     options.extend(['-DNCNN_OPENMP=ON', '-DNCNN_SIMPLEOMP=ON'])
 if args.amd64:
-    options.extend(['-DNCNN_RUNTIME_CPU=ON', '-DNCNN_AVX512=OFF', '-DNCNN_AVX512VNNI=OFF'])
+    options.extend([
+        '-DNCNN_RUNTIME_CPU=ON',
+        '-DNCNN_SSE2=ON', '-DNCNN_AVX=ON', '-DNCNN_AVX2=ON', '-DNCNN_FMA=ON',
+        '-DNCNN_FMA4=OFF', '-DNCNN_XOP=OFF', '-DNCNN_F16C=OFF',
+        '-DNCNN_AVXVNNI=OFF', '-DNCNN_AVXVNNIINT8=OFF', '-DNCNN_AVXVNNIINT16=OFF',
+        '-DNCNN_AVXNECONVERT=OFF',
+        '-DNCNN_AVX512=OFF', '-DNCNN_AVX512VNNI=OFF', '-DNCNN_AVX512BF16=OFF',
+        '-DNCNN_AVX512FP16=OFF',
+    ])
 options.append('-DNCNN_BF16=ON')
 keep = ('gelu reduction binaryop concat convolutiondepthwise gemm hardsigmoid hardswish layernorm '
         'multiheadattention permute softmax squeeze swish matmul sigmoid input convolution '

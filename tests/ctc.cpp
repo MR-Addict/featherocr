@@ -57,5 +57,17 @@ int main() {
         beam_decode_visual(1, "A", [](int,int){return NAN;});
         return 35;
     } catch (const std::runtime_error&) {}
+    // Full 62-symbol alphabet with low-probability noise symbols.
+    std::string wide;
+    for (char c = '0'; c <= '9'; ++c) wide += c;
+    for (char c = 'a'; c <= 'z'; ++c) wide += c;
+    for (char c = 'A'; c <= 'Z'; ++c) wide += c;
+    const int id_h = 1 + 10 + 26 + ('H' - 'A');
+    const int id_i = 1 + 10 + ('i' - 'a');
+    auto wide_visual = [&](std::vector<int> ids) {
+        return beam_decode_visual(ids.size(), wide,
+            [&](int c, int t) { return ids[t] == c ? 10.f : 0.f; }, 24);
+    };
+    if (wide_visual({id_h, 0, id_i}).text != "Hi") return 36;
     return 0;
 }

@@ -3,6 +3,7 @@
 #include <net.h>
 #include "packed.h"
 #include <algorithm>
+#include <array>
 #include <istream>
 #include <iterator>
 #include <memory>
@@ -42,7 +43,7 @@ static ncnn::Mat input_tensor(std::istream& stream, ncnn::Mat* alternate=nullptr
     if (!pixels) throw std::invalid_argument("image decode failed");
     if (std::equal(pixels.get() + 3, pixels.get() + 3*w*h, pixels.get())) return {};
 #ifdef FEATHER_VISUAL_V07
-    return resize_line(pixels.get(),w,h,scaled_width(w,h,1.0));
+    return resize_line(pixels.get(),w,h,scaled_width(w,h,input_stretch));
 #else
     const int dw = scaled_width(w,h,1.2);
     const int second_width = scaled_width(w,h,.95);
@@ -74,38 +75,48 @@ static ncnn::Mat resize_line(const unsigned char* pixels, int w, int h, int dw) 
     }
     return input;
 #else
-    // Matches train/online_synth.py::resize_line(width=224, height=48,
-    // stretch=1.0, pad_mode='replicate') exactly: half-pixel bilinear sampling,
+    // Matches train/online_synth.py::resize_line(width/height/input_stretch,
+    // pad_mode='replicate') exactly: half-pixel bilinear sampling,
     // float64 accumulation, uint8 rounding by floor(v + 0.5), then edge replicate
     // to fill remaining columns, RGB -> BGR and x / 127.5 - 1.
     ncnn::Mat input(input_width, input_height, 3);
-    input.fill(0.f);
+    std::array<int, input_width> left, right;
+    std::array<double, input_width> fx;
+    for (int x = 0; x < dw; ++x) {
+        const double sx = std::clamp((x + 0.5) * w / dw - 0.5, 0., w - 1.);
+        left[x] = int(sx);
+        right[x] = std::min(left[x] + 1, w - 1);
+        fx[x] = sx - left[x];
+    }
     for (int y = 0; y < input_height; ++y) {
         const double sy = std::clamp((y + 0.5) * h / input_height - 0.5, 0., h - 1.);
         const int top = int(sy);
         const int bottom = std::min(top + 1, h - 1);
         const double fy = sy - top;
-        for (int c = 0; c < 3; ++c) {
-            float* row = input.channel(c).row(y);
-            for (int x = 0; x < dw; ++x) {
-                const double sx = std::clamp((x + 0.5) * w / dw - 0.5, 0., w - 1.);
-                const int left = int(sx);
-                const int right = std::min(left + 1, w - 1);
-                const double fx = sx - left;
-                auto sample = [&](int line) {
-                    const unsigned char* p = pixels + 3 * line * w;
-                    const int offset = 2 - c; // stb RGB -> BGR
-                    return double(p[left * 3 + offset])
-                           + (double(p[right * 3 + offset]) - double(p[left * 3 + offset])) * fx;
-                };
-                const double a = sample(top);
-                const double b = sample(bottom);
+        float* rows[3] = {
+            input.channel(0).row(y), input.channel(1).row(y), input.channel(2).row(y)
+        };
+        const unsigned char* top_pixels = pixels + 3 * top * w;
+        const unsigned char* bottom_pixels = pixels + 3 * bottom * w;
+        for (int x = 0; x < dw; ++x) {
+            const unsigned char* ptl = top_pixels + left[x] * 3;
+            const unsigned char* ptr = top_pixels + right[x] * 3;
+            const unsigned char* pbl = bottom_pixels + left[x] * 3;
+            const unsigned char* pbr = bottom_pixels + right[x] * 3;
+            const double f = fx[x];
+            for (int c = 0; c < 3; ++c) {
+                const int offset = 2 - c; // stb RGB -> BGR
+                const double tl = double(ptl[offset]);
+                const double a = tl + (double(ptr[offset]) - tl) * f;
+                const double bl = double(pbl[offset]);
+                const double b = bl + (double(pbr[offset]) - bl) * f;
                 double value = std::floor(a + (b - a) * fy + 0.5);
                 value = std::clamp(value, 0., 255.);
-                row[x] = float(value) / 127.5f - 1.f;
+                rows[c][x] = float(value) / 127.5f - 1.f;
             }
-            for (int x = dw; x < input_width; ++x) row[x] = row[dw - 1];
         }
+        for (int c = 0; c < 3; ++c)
+            for (int x = dw; x < input_width; ++x) rows[c][x] = rows[c][dw - 1];
     }
     return input;
 #endif
@@ -149,8 +160,13 @@ Reading recognize(std::istream& stream) {
 #endif
     net.register_custom_layer("LookupGelu", make_gelu);
     net.opt.use_bf16_storage = true;
+#ifdef FEATHER_ARM64
     // Reserve a core for forwarding on four-core routers.
     net.opt.num_threads = sysconf(_SC_NPROCESSORS_ONLN) >= 4 ? 3 : 2;
+#else
+    // SIMPLEOMP overhead on hybrid x86 CPUs outweighs parallelism for one line.
+    net.opt.num_threads = 1;
+#endif
     net.opt.use_fp16_packed = net.opt.use_fp16_storage = net.opt.use_fp16_arithmetic = false;
     if (net.load_param_mem(graph) || net.load_model(weights) != int(sizeof weights))
         throw std::runtime_error("model load failed");
