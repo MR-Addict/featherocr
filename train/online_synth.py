@@ -275,116 +275,449 @@ def _render_clean(rng: random.Random, fonts, text: str | None = None) -> np.ndar
     return _mask_to_bgr(mask, background, foreground)
 
 
-def _render_captcha(rng: random.Random, fonts, text: str | None = None) -> np.ndarray:
-    if not text:
-        text = sample_text(rng)
+CAPTCHA_STYLES = ('slanted_clean', 'slanted_noisy', 'overlapping',
+                  'textured_bg', 'styled_degraded')
+CAPTCHA_STYLE_WEIGHTS = (0.25, 0.25, 0.20, 0.15, 0.15)
+DEEP_FOREGROUND_PALETTE = (
+    (12, 38, 128),   # deep blue
+    (142, 24, 28),   # deep red
+    (14, 96, 46),    # deep green
+    (82, 28, 128),   # purple
+    (104, 62, 32),   # brown
+    (44, 46, 52),    # dark gray
+)
+
+
+def _sample_captcha_text(rng: random.Random) -> str:
+    """Slightly favor 4-6 char mixed alphanumeric strings via sample_text()."""
+    if rng.random() < 0.65:
+        text = ''
+        for _ in range(12):
+            text = sample_text(rng, 'random_mixed')
+            if 4 <= len(text) <= 6:
+                return text
+        return text
+    return sample_text(rng)
+
+
+def _light_background_rgb(rng: random.Random, width: int, height: int,
+                          colorful: bool = False) -> np.ndarray:
+    if rng.random() < 0.25:
+        # Classic clean near-white web captcha background (246..255 per channel).
+        c1 = np.array([rng.randint(246, 255) for _ in range(3)], dtype=np.float32)
+        c2 = np.clip(c1 + np.array([rng.randint(-4, 4) for _ in range(3)], np.float32), 246, 255)
+        solid_prob = 0.65
+    elif colorful:
+        c1 = np.array([rng.randint(195, 255) for _ in range(3)], dtype=np.float32)
+        c2 = np.clip(c1 + np.array([rng.randint(-55, 55) for _ in range(3)], np.float32), 170, 255)
+        solid_prob = 0.25
+    else:
+        c1 = np.array([rng.randint(210, 255) for _ in range(3)], dtype=np.float32)
+        c2 = np.clip(c1 + np.array([rng.randint(-30, 30) for _ in range(3)], np.float32), 182, 255)
+        solid_prob = 0.25
+    if rng.random() < solid_prob:
+        return np.broadcast_to(c1, (height, width, 3)).astype(np.float32).copy()
+    yy, xx = np.mgrid[0:height, 0:width].astype(np.float32)
+    orientation = rng.randrange(3)
+    if orientation == 0:
+        t = xx / max(1, width - 1)
+    elif orientation == 1:
+        t = yy / max(1, height - 1)
+    else:
+        t = (xx / max(1, width - 1) + yy / max(1, height - 1)) * 0.5
+    t = t[..., None]
+    return c1 * (1.0 - t) + c2 * t
+
+
+def _deep_foreground_rgb(rng: random.Random) -> np.ndarray:
+    base = np.array(rng.choice(DEEP_FOREGROUND_PALETTE), dtype=np.float32)
+    jitter = np.array([rng.randint(-14, 14) for _ in range(3)], dtype=np.float32)
+    return np.clip(base + jitter, 0, 160)
+
+
+def _textured_background_rgb(rng: random.Random, width: int, height: int) -> np.ndarray:
+    yy, xx = np.mgrid[0:height, 0:width].astype(np.float32)
+    if rng.random() < 0.55:
+        # Subtle grid / crosshatch / wave-line texture on a light background.
+        background = _light_background_rgb(rng, width, height, colorful=rng.random() < 0.4)
+        kind = rng.choice(('grid', 'crosshatch', 'wave'))
+        spacing = rng.uniform(7.0, 15.0)
+        half = spacing * 0.5
+        line_w = rng.uniform(0.8, 1.7)
+        if kind == 'grid':
+            dx = np.abs(((xx + half) % spacing) - half)
+            dy = np.abs(((yy + half) % spacing) - half)
+            dist = np.minimum(dx, dy)
+        elif kind == 'crosshatch':
+            inv = 1.0 / math.sqrt(2.0)
+            u = (xx + yy) * inv
+            v = (xx - yy) * inv
+            du = np.abs(((u + half) % spacing) - half)
+            dv = np.abs(((v + half) % spacing) - half)
+            dist = np.minimum(du, dv)
+        else:
+            period = rng.uniform(9.0, 18.0)
+            phase = rng.uniform(0.0, 2.0 * math.pi)
+            slope = rng.uniform(-0.25, 0.25)
+            wave = yy - slope * xx - 0.35 * spacing * np.sin(
+                2.0 * math.pi * xx / period + phase)
+            dist = np.abs(((wave + half) % spacing) - half)
+        pattern = np.clip(1.0 - dist / max(0.5, line_w), 0.0, 1.0)
+        tint = np.array([rng.randint(20, 80) for _ in range(3)], dtype=np.float32)
+        alpha = rng.uniform(0.30, 0.60)
+        background = background - pattern[..., None] * tint * alpha
+        return np.clip(background, 0, 255)
+
+    # Light colorful gradient with an interfering wavy / diagonal / grid pattern.
+    c1 = np.array([rng.randint(190, 255) for _ in range(3)], dtype=np.float32)
+    c2 = np.clip(c1 + np.array([rng.randint(-60, 40) for _ in range(3)], np.float32), 165, 255)
+    orientation = rng.randrange(3)
+    if orientation == 0:
+        t = xx / max(1, width - 1)
+    elif orientation == 1:
+        t = yy / max(1, height - 1)
+    else:
+        t = (xx / max(1, width - 1) + yy / max(1, height - 1)) * 0.5
+    background = c1 * (1.0 - t[..., None]) + c2 * t[..., None]
+    kind = rng.choice(('waves', 'diag', 'grid'))
+    spacing = rng.uniform(8.0, 18.0)
+    half = spacing * 0.5
+    line_w = rng.uniform(1.0, 2.2)
+    if kind == 'waves':
+        period = rng.uniform(10.0, 22.0)
+        phase = rng.uniform(0.0, 2.0 * math.pi)
+        amp = rng.uniform(0.25, 0.65) * spacing
+        wave = yy - amp * np.sin(2.0 * math.pi * xx / period + phase)
+        dist = np.abs(((wave + half) % spacing) - half)
+    elif kind == 'diag':
+        inv = 1.0 / math.sqrt(2.0)
+        dist = np.abs((((xx + yy) * inv + half) % spacing) - half)
+    else:
+        dx = np.abs(((xx + half) % spacing) - half)
+        dy = np.abs(((yy + half) % spacing) - half)
+        dist = np.minimum(dx, dy)
+    pattern = np.clip(1.0 - dist / max(0.5, line_w), 0.0, 1.0)
+    color = np.array([rng.randint(45, 205) for _ in range(3)], dtype=np.float32)
+    alpha = (pattern * rng.uniform(0.18, 0.40))[..., None]
+    return np.clip(background * (1.0 - alpha) + color * alpha, 0, 255)
+
+
+def _shear_image(image: np.ndarray, shear: float) -> np.ndarray:
+    if abs(shear) < 0.03:
+        return image
+    height, width = image.shape[:2]
+    new_width = width + int(math.ceil(abs(shear) * height)) + 4
+    tx = (new_width - width) / 2.0 - shear * (height - 1) / 2.0
+    matrix = np.float32([[1.0, shear, tx], [0.0, 1.0, 0.0]])
+    return cv2.warpAffine(image, matrix, (new_width, height), flags=cv2.INTER_LINEAR,
+                          borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+
+
+def _rotate_glyph(glyph: np.ndarray, angle: float) -> np.ndarray:
+    height, width = glyph.shape[:2]
+    matrix = cv2.getRotationMatrix2D((width / 2.0, height / 2.0), angle, 1.0)
+    cos = abs(matrix[0, 0])
+    sin = abs(matrix[0, 1])
+    new_w = max(1, int(math.ceil(height * sin + width * cos)))
+    new_h = max(1, int(math.ceil(height * cos + width * sin)))
+    matrix[0, 2] += new_w / 2.0 - width / 2.0
+    matrix[1, 2] += new_h / 2.0 - height / 2.0
+    return cv2.warpAffine(glyph, matrix, (new_w, new_h), flags=cv2.INTER_LINEAR,
+                          borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+
+
+def _tight_crop_mask(rng: random.Random, mask: np.ndarray) -> np.ndarray:
+    """Crop the mask to its nonempty ink region so samples avoid blank margins."""
+    height, width = mask.shape[:2]
+    ink = mask > 0.05
+    ys, xs = np.nonzero(ink)
+    if not (xs.size and ys.size):
+        return mask
+    pad_x = rng.randint(4, 12)
+    pad_y = rng.randint(3, 8)
+    x0 = max(0, int(xs.min()) - pad_x)
+    x1 = min(width, int(xs.max()) + 1 + pad_x)
+    y0 = max(0, int(ys.min()) - pad_y)
+    y1 = min(height, int(ys.max()) + 1 + pad_y)
+    return np.ascontiguousarray(mask[y0:y1, x0:x1])
+
+
+def _compose_captcha_mask(rng: random.Random, fonts, text: str, *, tracking_range: tuple[float, float],
+                          scale_range: tuple[float, float], rotation_range: tuple[float, float],
+                          shear_range: tuple[float, float], shear_prob: float,
+                          global_shear_range: tuple[float, float], global_shear_prob: float,
+                          warp_amp: tuple[float, float], warp_arc: float,
+                          scale_x_range: tuple[float, float]) -> np.ndarray:
     font_spec = rng.choice(fonts)
     size = rng.randint(22, 40)
     font = _font_at(font_spec, size)
-    tracking = rng.uniform(-0.10, 0.02) * size
+    tracking = rng.uniform(*tracking_range) * size
 
     ascent, descent = font.getmetrics()
     pad = 5
     cell_height = ascent + descent + 2 * pad
     advances = [max(4.0, font.getlength(ch)) for ch in text]
-    total_advance = sum(advances) + tracking * (len(text) - 1)
-    side_margin = int(size * 0.8 + total_advance * 0.14 + 10)
-    v_margin = int(size * 0.5 + 8)
-    width = max(24, int(math.ceil(total_advance * 1.14)) + 2 * (pad + side_margin))
+    # Clamp negative tracking per adjacent pair so narrow glyphs (I/1/l) do
+    # not collapse into a single unreadable blotch.
+    pair_trackings = []
+    for idx in range(len(text) - 1):
+        pair_tracking = tracking
+        if pair_tracking < 0.0:
+            span = min(advances[idx], advances[idx + 1])
+            pair_tracking = max(pair_tracking, -0.38 * span)
+        pair_trackings.append(pair_tracking)
+    total_advance = sum(advances) + sum(pair_trackings)
+    side_margin = int(size * 0.85 + total_advance * 0.16 + 12)
+    v_margin = int(size * 0.55 + 10)
+    width = max(24, int(math.ceil(total_advance * 1.18)) + 2 * (pad + side_margin))
     height = max(24, cell_height + 2 * v_margin)
 
     canvas = np.zeros((height, width), dtype=np.float32)
     cursor = float(side_margin + pad)
     center_y = v_margin + cell_height / 2.0
-    for ch, advance in zip(text, advances):
+    for idx, (ch, advance) in enumerate(zip(text, advances)):
         bbox = font.getbbox(ch, anchor='ls')
         left_shift = -min(0, bbox[0])
         cell_width = int(math.ceil(max(advance, bbox[2] - min(0, bbox[0])))) + 2 * pad
-        glyph = Image.new('L', (max(1, cell_width), max(1, cell_height)), 0)
-        draw = ImageDraw.Draw(glyph)
+        glyph_image = Image.new('L', (max(1, cell_width), max(1, cell_height)), 0)
+        draw = ImageDraw.Draw(glyph_image)
         draw.text((pad + left_shift, pad + ascent), ch, font=font, fill=255, anchor='ls')
+        glyph = np.asarray(glyph_image, dtype=np.float32) / 255.0
 
-        scale = rng.uniform(0.88, 1.14)
+        if abs(shear_range[0]) > 1e-3 or abs(shear_range[1]) > 1e-3:
+            if rng.random() < shear_prob:
+                glyph = _shear_image(glyph, rng.uniform(*shear_range))
+        scale = rng.uniform(*scale_range)
         if abs(scale - 1.0) > 0.015:
-            new_size = (max(1, round(glyph.width * scale)), max(1, round(glyph.height * scale)))
-            glyph = glyph.resize(new_size, Image.Resampling.LANCZOS)
-        angle = rng.uniform(-18.0, 18.0)
+            new_size = (max(1, round(glyph.shape[1] * scale)), max(1, round(glyph.shape[0] * scale)))
+            glyph = cv2.resize(glyph, new_size, interpolation=cv2.INTER_LINEAR)
+        angle = rng.uniform(*rotation_range)
         if abs(angle) > 0.2:
-            glyph = glyph.rotate(angle, resample=Image.Resampling.BICUBIC, expand=True, fillcolor=0)
+            glyph = _rotate_glyph(glyph, angle)
 
         cx = cursor + advance * scale / 2.0
         cy = center_y + rng.uniform(-0.11, 0.11) * size
-        gx = int(round(cx - glyph.width / 2.0))
-        gy = int(round(cy - glyph.height / 2.0))
-        ga = np.asarray(glyph, dtype=np.float32) / 255.0
+        gx = int(round(cx - glyph.shape[1] / 2.0))
+        gy = int(round(cy - glyph.shape[0] / 2.0))
         x0, y0 = max(0, gx), max(0, gy)
-        x1, y1 = min(width, gx + ga.shape[1]), min(height, gy + ga.shape[0])
+        x1, y1 = min(width, gx + glyph.shape[1]), min(height, gy + glyph.shape[0])
         if x1 > x0 and y1 > y0:
-            patch = ga[y0 - gy:y1 - gy, x0 - gx:x1 - gx]
+            patch = glyph[y0 - gy:y1 - gy, x0 - gx:x1 - gx]
             canvas[y0:y1, x0:x1] = np.maximum(canvas[y0:y1, x0:x1], patch)
-        cursor += advance * scale + tracking
+        pair_tracking = pair_trackings[idx] if idx < len(pair_trackings) else 0.0
+        cursor += advance * scale + pair_tracking
 
-    # Light sinusoidal / arc warp of the text mask.
+    if global_shear_prob > 0.0 and rng.random() < global_shear_prob:
+        canvas = _shear_image(canvas, rng.uniform(*global_shear_range))
+
+    # Sinusoidal / arc warp of the text mask.
+    height, width = canvas.shape[:2]
     yy, xx = np.mgrid[0:height, 0:width].astype(np.float32)
     phase = rng.uniform(0.0, 2.0 * math.pi)
     period = rng.uniform(max(24.0, width * 0.45), max(48.0, width * 1.15))
-    amplitude = rng.uniform(0.6, 2.8)
-    arc = rng.uniform(-3.0, 3.0)
+    amplitude = rng.uniform(*warp_amp)
+    arc = rng.uniform(-warp_arc, warp_arc)
     xn = (xx - width / 2.0) / max(1.0, width / 2.0)
     map_x = xx + 0.35 * np.sin(2.0 * math.pi * yy / max(24.0, height * 1.5) + phase)
     map_y = yy + amplitude * np.sin(2.0 * math.pi * xx / period + phase) + arc * xn * xn
     warped = cv2.remap(canvas, map_x, map_y, cv2.INTER_LINEAR,
                        borderMode=cv2.BORDER_CONSTANT, borderValue=0)
 
-    # Tight-crop the warped mask to its nonempty ink region so captcha samples
-    # do not waste network width on large blank margins.
-    ink = warped > 0.05
-    ys, xs = np.nonzero(ink)
-    if xs.size and ys.size:
-        pad_x = rng.randint(4, 12)
-        pad_y = rng.randint(3, 8)
-        x0 = max(0, int(xs.min()) - pad_x)
-        x1 = min(width, int(xs.max()) + 1 + pad_x)
-        y0 = max(0, int(ys.min()) - pad_y)
-        y1 = min(height, int(ys.max()) + 1 + pad_y)
-        warped = np.ascontiguousarray(warped[y0:y1, x0:x1])
-        height, width = warped.shape[:2]
+    # Horizontal aspect-ratio jitter (improves k/x, p/b, 8/B, l/I invariance).
+    scale_x = rng.uniform(*scale_x_range)
+    if abs(scale_x - 1.0) > 0.01:
+        new_width = max(8, int(round(warped.shape[1] * scale_x)))
+        warped = cv2.resize(warped, (new_width, warped.shape[0]),
+                            interpolation=cv2.INTER_AREA if scale_x < 1.0 else cv2.INTER_LINEAR)
+    return _tight_crop_mask(rng, warped)
 
-    background = _background_rgb(rng, width, height)
-    foreground = _foreground_rgb(rng, background)
-    image = _mask_to_bgr(warped, background, foreground).astype(np.float32)
 
-    # 1-3 light interference lines / arcs or sparse speckle noise.
-    draw_lines = rng.random() < 0.68
-    n_lines = rng.randint(1, 3) if draw_lines else 0
-    if n_lines:
-        line_color = np.array([rng.randint(35, 215) for _ in range(3)], dtype=np.float32)[::-1]
-        for _ in range(n_lines):
-            line_mask = np.zeros((height, width), dtype=np.uint8)
-            y0 = rng.uniform(0.12, 0.88) * height
-            slope = rng.uniform(-0.18, 0.18)
-            bend = rng.uniform(-0.22, 0.22) * height
-            line_phase = rng.uniform(0.0, 2.0 * math.pi)
-            xs = np.linspace(0, width - 1, max(12, width // 4))
+def _draw_interference_lines(image: np.ndarray, rng: random.Random, n_lines: int, *,
+                             alpha_range: tuple[float, float] = (0.35, 0.62),
+                             thickness_choices: tuple[int, ...] = (1, 1, 2)) -> np.ndarray:
+    if n_lines <= 0:
+        return image
+    height, width = image.shape[:2]
+    for _ in range(n_lines):
+        line_mask = np.zeros((height, width), dtype=np.uint8)
+        y0 = rng.uniform(0.12, 0.88) * height
+        slope = rng.uniform(-0.18, 0.18)
+        bend = rng.uniform(-0.22, 0.22) * height
+        line_phase = rng.uniform(0.0, 2.0 * math.pi)
+        xs = np.linspace(0, width - 1, max(12, width // 4))
+        if rng.random() < 0.5:
+            norm = (xs - width / 2.0) / max(1.0, width / 2.0)
+            ys = y0 + slope * (xs - width / 2.0) + bend * norm * norm
+        else:
             ys = y0 + slope * (xs - width / 2.0) + bend * np.sin(
                 2.0 * math.pi * xs / max(20.0, width) + line_phase)
-            points = np.stack([xs, ys], axis=1).round().astype(np.int32)
-            thickness = rng.choice((1, 1, 2))
-            cv2.polylines(line_mask, [points], False, 255, thickness, lineType=cv2.LINE_AA)
-            alpha = (line_mask.astype(np.float32) / 255.0 * rng.uniform(0.35, 0.62))[..., None]
-            image = image * (1.0 - alpha) + line_color * alpha
-    if (not n_lines) or rng.random() < 0.45:
-        speckle_mask = np.zeros((height, width), dtype=np.uint8)
-        count = rng.randint(10, max(14, int(width * height * 0.0014)))
-        for _ in range(count):
-            px = rng.randrange(width)
-            py = rng.randrange(height)
-            cv2.circle(speckle_mask, (px, py), rng.choice((1, 1, 2)), 255, -1, lineType=cv2.LINE_AA)
-        speckle_color = np.array([rng.randint(20, 225) for _ in range(3)], dtype=np.float32)[::-1]
-        alpha = (speckle_mask.astype(np.float32) / 255.0 * rng.uniform(0.35, 0.65))[..., None]
-        image = image * (1.0 - alpha) + speckle_color * alpha
+        points = np.stack([xs, ys], axis=1).round().astype(np.int32)
+        thickness = rng.choice(thickness_choices)
+        cv2.polylines(line_mask, [points], False, 255, thickness, lineType=cv2.LINE_AA)
+        line_color = np.array([rng.randint(25, 225) for _ in range(3)], dtype=np.float32)[::-1]
+        alpha = (line_mask.astype(np.float32) / 255.0 * rng.uniform(*alpha_range))[..., None]
+        image = image * (1.0 - alpha) + line_color * alpha
+    return image
 
-    return np.clip(image, 0, 255).astype(np.uint8).copy()
+
+def _add_salt_pepper(image: np.ndarray, np_rng: np.random.Generator, amount: float) -> np.ndarray:
+    height, width = image.shape[:2]
+    count = max(4, int(width * height * amount))
+    ys = np_rng.integers(0, height, size=count)
+    xs = np_rng.integers(0, width, size=count)
+    vals = np.where(np_rng.random(count) < 0.5,
+                    np_rng.uniform(0.0, 35.0, size=count),
+                    np_rng.uniform(220.0, 255.0, size=count)).astype(np.float32)
+    out = image.copy()
+    out[ys, xs] = vals[:, None]
+    return out
+
+
+def _add_speckles(image: np.ndarray, rng: random.Random,
+                  count_range: tuple[int, int] = (8, 28)) -> np.ndarray:
+    height, width = image.shape[:2]
+    hi = max(count_range[0], min(count_range[1], max(count_range[0], width * height // 80)))
+    count = rng.randint(count_range[0], hi)
+    speckle_mask = np.zeros((height, width), dtype=np.uint8)
+    for _ in range(count):
+        px = rng.randrange(width)
+        py = rng.randrange(height)
+        cv2.circle(speckle_mask, (px, py), rng.choice((1, 1, 2)), 255, -1, lineType=cv2.LINE_AA)
+    speckle_color = np.array([rng.randint(20, 225) for _ in range(3)], dtype=np.float32)[::-1]
+    alpha = (speckle_mask.astype(np.float32) / 255.0 * rng.uniform(0.35, 0.65))[..., None]
+    return image * (1.0 - alpha) + speckle_color * alpha
+
+
+def _stroke_or_outline(rng: random.Random, mask: np.ndarray) -> np.ndarray:
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+    ink = float(mask.sum())
+    if rng.random() < 0.5:
+        # Variable stroke thickness via morphological dilation or erosion.
+        # Dilation is clamped to a single 3x3 pass so thin glyphs (I/1/l)
+        # never thicken into solid blotches.
+        if rng.random() < 0.55:
+            dilated = cv2.dilate(mask, kernel, iterations=1)
+            if ink > 0.0 and float(dilated.sum()) > 1.85 * ink:
+                return mask
+            return dilated
+        eroded = cv2.erode(mask, kernel, iterations=1)
+        if ink <= 0.0 or float(eroded.sum()) < 0.45 * ink:
+            dilated = cv2.dilate(mask, kernel, iterations=1)
+            return mask if float(dilated.sum()) > 1.85 * ink else dilated
+        return eroded
+    # Hollow / outlined text: slightly thicken, then subtract the eroded interior.
+    thick = cv2.dilate(mask, kernel, iterations=1)
+    inner = cv2.erode(thick, kernel, iterations=1)
+    outline = np.clip(thick - inner, 0.0, 1.0)
+    if float(outline.sum()) < 0.30 * float(thick.sum()):
+        outline = np.clip(outline + 0.45 * mask, 0.0, 1.0)
+    return outline
+
+
+def _render_captcha_style(rng: random.Random, fonts, style: str, text: str) -> np.ndarray:
+    if style in ('slanted_clean', 'slanted_noisy'):
+        mask = _compose_captcha_mask(
+            rng, fonts, text,
+            tracking_range=(-0.07, 0.02), scale_range=(0.88, 1.14),
+            rotation_range=(-14.0, 14.0), shear_range=(-0.40, 0.40), shear_prob=0.72,
+            global_shear_range=(-0.45, 0.45), global_shear_prob=1.0,
+            warp_amp=(0.8, 3.2), warp_arc=4.0, scale_x_range=(0.75, 1.35))
+    elif style == 'overlapping':
+        mask = _compose_captcha_mask(
+            rng, fonts, text,
+            tracking_range=(-0.22, -0.08), scale_range=(0.80, 1.22),
+            rotation_range=(-22.0, 22.0), shear_range=(-0.20, 0.25), shear_prob=0.35,
+            global_shear_range=(-0.20, 0.20), global_shear_prob=0.5,
+            warp_amp=(0.4, 2.0), warp_arc=2.4, scale_x_range=(0.75, 1.35))
+    else:
+        mask = _compose_captcha_mask(
+            rng, fonts, text,
+            tracking_range=(-0.05, 0.04), scale_range=(0.88, 1.14),
+            rotation_range=(-16.0, 16.0), shear_range=(-0.28, 0.28), shear_prob=0.55,
+            global_shear_range=(-0.30, 0.30), global_shear_prob=0.5,
+            warp_amp=(0.6, 2.6), warp_arc=3.0, scale_x_range=(0.75, 1.35))
+
+    if style == 'styled_degraded':
+        mask = _stroke_or_outline(rng, mask)
+    height, width = mask.shape[:2]
+
+    if style == 'slanted_clean':
+        background = _light_background_rgb(rng, width, height, colorful=rng.random() < 0.35)
+        foreground = _deep_foreground_rgb(rng)
+    elif style == 'textured_bg':
+        background = _textured_background_rgb(rng, width, height)
+        foreground = _deep_foreground_rgb(rng)
+    else:
+        background = _light_background_rgb(rng, width, height, colorful=rng.random() < 0.45)
+        foreground = (_deep_foreground_rgb(rng) if rng.random() < 0.65
+                      else _foreground_rgb(rng, background))
+    image = _mask_to_bgr(mask, background, foreground).astype(np.float32)
+
+    if style == 'slanted_clean':
+        if rng.random() < 0.15:
+            image = _draw_interference_lines(image, rng, 1, alpha_range=(0.18, 0.32),
+                                             thickness_choices=(1,))
+    elif style == 'slanted_noisy':
+        image = _draw_interference_lines(image, rng, rng.randint(1, 4),
+                                         alpha_range=(0.35, 0.65))
+        np_rng = np.random.default_rng(rng.getrandbits(64))
+        image = _add_salt_pepper(image, np_rng, rng.uniform(0.004, 0.016))
+        if rng.random() < 0.5:
+            image = _add_speckles(image, rng)
+    elif style == 'overlapping':
+        if rng.random() < 0.35:
+            image = _draw_interference_lines(image, rng, 1, alpha_range=(0.22, 0.40),
+                                             thickness_choices=(1,))
+        if rng.random() < 0.5:
+            np_rng = np.random.default_rng(rng.getrandbits(64))
+            image = _add_salt_pepper(image, np_rng, rng.uniform(0.002, 0.008))
+    elif style == 'textured_bg':
+        if rng.random() < 0.30:
+            image = _draw_interference_lines(image, rng, 1, alpha_range=(0.20, 0.35),
+                                             thickness_choices=(1,))
+        if rng.random() < 0.30:
+            np_rng = np.random.default_rng(rng.getrandbits(64))
+            image = _add_salt_pepper(image, np_rng, rng.uniform(0.002, 0.006))
+    else:  # styled_degraded
+        if rng.random() < 0.25:
+            np_rng = np.random.default_rng(rng.getrandbits(64))
+            image = _add_salt_pepper(image, np_rng, rng.uniform(0.002, 0.006))
+
+    out = np.clip(image, 0, 255).astype(np.uint8)
+    if style == 'styled_degraded':
+        if rng.random() < 0.50:
+            out = cv2.GaussianBlur(out, (3, 3), rng.uniform(0.35, 0.85))
+        if rng.random() < 0.40:
+            height, width = out.shape[:2]
+            factor = rng.uniform(0.55, 0.82)
+            small = cv2.resize(out, (max(4, round(width * factor)), max(4, round(height * factor))),
+                               interpolation=cv2.INTER_AREA)
+            out = cv2.resize(small, (width, height), interpolation=cv2.INTER_LINEAR)
+        if rng.random() < 0.45:
+            out = _jpeg(out, rng, (42, 82))
+    return np.ascontiguousarray(out, dtype=np.uint8)
+
+
+def render_captcha_style(rng: random.Random, fonts, style: str,
+                         text: str | None = None) -> tuple[np.ndarray, str, str]:
+    """Render one captcha sample in a specific sub-style, deterministically."""
+    if style not in CAPTCHA_STYLES:
+        raise ValueError(f'unknown captcha style: {style}')
+    if not fonts:
+        raise ValueError('fonts must not be empty')
+    if not text:
+        text = _sample_captcha_text(rng)
+    if any(ch not in ALPHABET for ch in text):
+        raise ValueError(f'invalid text: {text!r}')
+    image = _render_captcha_style(rng, fonts, style, text)
+    return image, text, style
+
+
+def _render_captcha(rng: random.Random, fonts, text: str | None = None) -> np.ndarray:
+    style = rng.choices(CAPTCHA_STYLES, weights=CAPTCHA_STYLE_WEIGHTS, k=1)[0]
+    if not text:
+        text = _sample_captcha_text(rng)
+    return _render_captcha_style(rng, fonts, style, text)
 
 
 # ---------------------------------------------------------------------------
@@ -552,7 +885,10 @@ def render_sample(rng: random.Random, fonts, mode: str | None = None,
     if not fonts:
         raise ValueError('fonts must not be empty')
     if text is None:
-        text = sample_text(rng)
+        if mode == 'distorted_captcha':
+            text = _sample_captcha_text(rng)
+        else:
+            text = sample_text(rng)
     if not text or any(ch not in ALPHABET for ch in text):
         raise ValueError(f'invalid text: {text!r}')
 
