@@ -347,6 +347,7 @@ body {
 
 .result-panel {
   padding: 24px 26px;
+  min-height: 212px;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -358,6 +359,12 @@ body {
   flex-direction: column;
   gap: 18px;
   animation: fadeIn 0.18s ease;
+  transition: opacity 0.15s ease;
+}
+
+.result-body.is-running {
+  opacity: 0.45;
+  pointer-events: none;
 }
 
 .result-header {
@@ -368,9 +375,17 @@ body {
 }
 
 .result-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   font-size: 12.5px;
   font-weight: 600;
   color: var(--text-muted);
+}
+
+.inline-spinner {
+  width: 11px;
+  height: 11px;
 }
 
 .status-badge {
@@ -404,17 +419,12 @@ body {
   font-size: 13px;
 }
 
-.running-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--text-muted);
-  font-size: 13px;
-  padding: 16px 0;
-}
-
 .output-area {
   padding: 6px 0 4px;
+  min-height: 52px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
 }
 
 .output-ok {

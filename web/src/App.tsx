@@ -313,7 +313,10 @@ export function App() {
           {hasContent && (
             <div className="result-panel" aria-live="polite">
               <div className="result-header">
-                <span className="result-label">识别结果</span>
+                <span className="result-label">
+                  识别结果
+                  {isRunning && <span className="spinner inline-spinner" aria-hidden="true" />}
+                </span>
                 {result && (
                   <span className={`status-badge status-${result.status}`}>
                     {STATUS_LABEL[result.status]}
@@ -323,15 +326,31 @@ export function App() {
 
               {error && <div className="error-box">{error}</div>}
 
-              {isRunning && (
-                <div className="running-row">
-                  <span className="spinner" aria-hidden="true" />
-                  正在识别…
+              {!result && isRunning && (
+                <div className="result-body is-running">
+                  <div className="output-area">
+                    <div className="output-reject">
+                      <p>正在本地识别…</p>
+                    </div>
+                  </div>
+                  <div className="score-block">
+                    <div className="score-head">
+                      <span>置信度</span>
+                      <strong>—</strong>
+                    </div>
+                    <div className="score-track" />
+                  </div>
+                  <div className="meta-row">
+                    <span>—</span>
+                  </div>
                 </div>
               )}
 
-              {!isRunning && result && (
-                <div className="result-body" key={`${activeLabel}-${result.elapsedMs}`}>
+              {result && (
+                <div
+                  className={`result-body ${isRunning ? 'is-running' : ''}`}
+                  key={`${activeLabel}-${result.elapsedMs}`}
+                >
                   <div className="output-area">
                     {result.status === 'ok' ? (
                       <div className="output-ok">
