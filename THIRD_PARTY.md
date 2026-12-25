@@ -1,11 +1,11 @@
 # 第三方声明
 
-分发模型或二进制时请一并保留这些声明。模型基于 PaddleOCR PP-OCRv6 Small（Apache-2.0）修改。词频表汇总自 TextOCR 与 HierText，按 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) 提供。训练图片及字体未随程序分发。
+分发模型或二进制时请一并保留这些声明。模型基于 PaddleOCR PP-OCRv6 Small（Apache-2.0）修改。词频表汇总自 TextOCR 与 HierText，按 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) 提供。训练图片及字体未随程序分发。模型包中的 `vocabulary.json` 与程序内嵌词频表适用相同条款。
 
 ```text
 PaddleOCR, Copyright PaddlePaddle Authors. PP-OCRv6_small_rec_onnx
 https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx/tree/b8f84f0b80c529de40b4fbb3544b84fa7233a513
-Modified input, pooling, vocabulary, and fine-tuned CTC network.
+Modified input, pooling, vocabulary, and fine-tuned CTC network with multi-domain replay.
 Converted to NCNN. ARM64 uses prepacked BF16 pointwise convolutions; AMD64 uses NCNN x86 kernels.
                                  Apache License
                            Version 2.0, January 2004

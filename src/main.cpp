@@ -19,7 +19,7 @@ int main(int argc, char** argv) {
         return 0;
     }
     if (argc == 1 || (argc == 2 && arg == "--help")) {
-        std::cout << "Usage: featherocr FILE|- [--json]\n       featherocr --help | --version\n";
+        std::cout << "Usage: featherocr FILE|- [--json [--include-candidate]]\n       featherocr --help | --version\n";
 #ifndef FEATHER_MODEL
         std::cout << "This build has no embedded model.\n";
 #endif
@@ -29,7 +29,8 @@ int main(int argc, char** argv) {
     std::cerr << "Build with FEATHER_MODEL=ON to read images.\n";
     return 3;
 #else
-    const bool json = argc == 3 && std::string_view(argv[2]) == "--json";
+    const bool candidate = argc == 4 && std::string_view(argv[3]) == "--include-candidate";
+    const bool json = (argc == 3 || candidate) && std::string_view(argv[2]) == "--json";
     if ((argc != 2 && !json) || arg.empty() || arg.substr(0, 2) == "--") return 2;
     try {
         std::ifstream file;
@@ -45,7 +46,9 @@ int main(int argc, char** argv) {
 #endif
             const std::chrono::duration<double, std::milli> elapsed = std::chrono::steady_clock::now() - start;
             const char* status = result.text.empty() ? "empty" : reject ? "low_confidence" : "ok";
-            std::cout << "{\"text\":\"" << (reject ? "" : result.text) << "\",\"status\":\""
+            std::cout << '{';
+            if (candidate) std::cout << "\"candidate\":\"" << result.text << "\",";
+            std::cout << "\"text\":\"" << (reject ? "" : result.text) << "\",\"status\":\""
                       << status << "\",\"score\":" << std::setprecision(17) << result.score
                       << std::setprecision(6)
                       << ",\"elapsed_ms\":" << elapsed.count() << ",\"rss_kib\":" << kib << "}\n";

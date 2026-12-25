@@ -1,11 +1,11 @@
 {
-  "version": "0.5.0",
-  "url": "https://github.com/MR-Addict/featherocr/releases/download/v0.5.0/featherocr-model.tar.gz",
-  "sha256": "87de797a09ce7f53abcc98bddaa0ed0c86789de4217d62061bad247e6dad2c62",
+  "version": "0.6.0",
+  "url": "https://github.com/MR-Addict/featherocr/releases/download/v0.6.0/featherocr-model.tar.gz",
+  "sha256": "41d3434dfa0bfddc880d33a7890307852b051896a5a201eca848c74fb5c74b1a",
   "files": {
-    "config.json": "459d67f2a9f62af1f99af8d58dbff524ae285aec40d3beda727e455db41bdad2",
-    "featherocr.bin": "20fddf7933b9f0e60a2b4559a473e5aa95c8903ecc68a4cb42261375abdfa866",
-    "featherocr.param": "8fff30b6eab473697047219799321918388ad5861de26de1589f8ae5d5a93194",
+    "config.json": "ff70d34eb8b6868b819fa94bf3f704e7fd93d76af61257c7921e99ecefd6b82c",
+    "featherocr.bin": "46d4ca3be35481b2a6c45e3f05ccf94b1de0292c732a83e95040e674e2250172",
+    "featherocr.param": "a4ba529ad22927434ca04ac0319317776ca45fdefe329ec196f66ead129ef141",
     "vocabulary.json": "6f0f570a6b7cadc9018eb3d9ca819654da0e2f66533aa0ecd6898995ad8ee98a"
   }
 }

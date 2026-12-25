@@ -2,6 +2,13 @@
 #include <vector>
 
 int main() {
+    // Two frames collapse to A in three ways; AA requires an intervening blank.
+    std::vector<double> p{.3,.7,.4,.6,.2,.8};
+    std::vector<double> two(p.begin(),p.begin()+4);
+    if (std::abs(sequence_mass(two,2,"A","A")-.88)>1e-12) return 20;
+    if (sequence_mass(two,2,"A","AA")!=0) return 21;
+    if (std::abs(sequence_mass(p,3,"A","AA")-.224)>1e-12) return 22;
+    if (std::abs(sequence_mass(p,3,"A","")-.024)>1e-12) return 23;
     auto read = [](std::vector<int> ids) {
         return decode(ids.size(), "01aA", [&](int c, int t) { return ids[t] == c ? 10.f : 0.f; });
     };
@@ -25,6 +32,9 @@ int main() {
     };
     if (beam_decode(2, "1AB", ambiguous, common).text != "1B") return 9;
     if (beam_decode(2, "CAB", ambiguous, common).text != "AB") return 12;
+    Evidence e{};
+    if (beam_decode(2,"CAB",ambiguous,common,&e).text!="AB" || !e[14]) return 24;
+    for (double v : e) if (!std::isfinite(v)) return 25;
     auto tie = beam_decode(1, "AB", [](int c,int){return c ? 1.f : 0.f;}, neutral);
     if (!(tie.score > 0 && tie.score < 1)) return 10;
     try {

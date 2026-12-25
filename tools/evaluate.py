@@ -56,6 +56,25 @@ def selective(reference, predictions):
                 accepted_accuracy=correct / accepted if accepted else None)
 
 
+def paired(reference, raw, release):
+    """Account for every input; an empty reference denotes a negative example."""
+    if not reference or not reference.keys()==raw.keys()==release.keys():
+        raise ValueError('paired IDs must exactly match')
+    if any(release[k] and release[k]!=raw[k] for k in reference):
+        raise ValueError('release changed candidate')
+    refs = {k:v for k,v in reference.items() if v}
+    result = dict(negatives=len(reference)-len(refs),
+                  false_positives=sum(bool(release[k]) for k,v in reference.items() if not v))
+    if refs:
+        a,b = [selective(refs,{k:d[k] for k in refs}) for d in (raw,release)]
+        correct = sum(raw[k]==v for k,v in refs.items())
+        delivered = sum(release[k]==v for k,v in refs.items())
+        result.update(raw=a,release=b,correct_output=delivered/len(refs),
+                      missed=correct-delivered,wrong=b['accepted']-delivered,
+                      missed_fraction=1-delivered/correct if correct else None)
+    return result
+
+
 def calibrate(records, target=0.95, minimum=100):
     """Maximize coverage at target empirical accuracy, without cutting ties."""
     import itertools

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <utility>
 #include <vector>
+#include <array>
 
 struct Reading {
     std::string text;
@@ -36,10 +37,38 @@ Reading decode(int steps, const std::string& alphabet, Logit logit) {
     return result;
 }
 
+// Sum all alignments for a single hypothesis, including alignments pruned by the beam.
+inline double sequence_mass(const std::vector<double>& probabilities, int steps,
+                            const std::string& alphabet, const std::string& text) {
+    if (steps<0 || probabilities.size()!=size_t(steps)*(alphabet.size()+1))
+        throw std::invalid_argument("invalid probability matrix");
+    std::vector<size_t> state(2*text.size()+1);
+    for (size_t i=0; i<text.size(); ++i) {
+        auto symbol=alphabet.find(text[i]);
+        if (symbol==std::string::npos) return 0.;
+        state[2*i+1] = symbol+1;
+    }
+    std::vector<double> dp(state.size());
+    dp[0] = 1;
+    for (int t=0; t<steps; ++t) {
+        for (size_t i=state.size(); i-- > 0;) {
+            if (i) dp[i] += dp[i-1];
+            if (i>=2 && state[i] && state[i]!=state[i-2]) dp[i] += dp[i-2];
+            dp[i] *= probabilities[t*(alphabet.size()+1)+state[i]];
+        }
+    }
+    return dp.back() + (text.empty() ? 0. : dp[state.size()-2]);
+}
+
+// Feature order is part of the model configuration. Keep visual support separate
+// from the word frequency boost, even when the two rankings disagree.
+using Evidence = std::array<double, 15>;
+
 // Keep CTC paths distinct by their last symbol until the final collapse.
 // This allows a blank-separated repeated character to survive pruning.
 template<class Logit, class Frequency>
-Reading beam_decode(int steps, const std::string& alphabet, Logit logit, Frequency frequency) {
+Reading beam_decode(int steps, const std::string& alphabet, Logit logit, Frequency frequency,
+                    Evidence* evidence=nullptr) {
     struct Path {
         std::string text;
         int last;
@@ -48,6 +77,12 @@ Reading beam_decode(int steps, const std::string& alphabet, Logit logit, Frequen
     constexpr size_t width = 24;
     struct Symbol { int id; double probability; };
     std::vector<Symbol> symbols(alphabet.size()+1);
+    std::vector<double> probs;
+    if (evidence) {
+        evidence->fill(0.);
+        probs.reserve(steps*symbols.size());
+    }
+    double entropy=0, weakest=1;
     std::vector<Path> paths{{"", 0, 1.}}, next;
     next.reserve(width*7);
     auto higher = [](const Path& a, const Path& b) { return a.mass > b.mass; };
@@ -63,6 +98,14 @@ Reading beam_decode(int steps, const std::string& alphabet, Logit logit, Frequen
         for (auto& symbol : symbols) {
             symbol.probability = std::exp(symbol.probability-maximum);
             sum += symbol.probability;
+        }
+        if (evidence) {
+            weakest = std::min(weakest,1/sum);
+            for (auto s : symbols) {
+                double p = s.probability/sum;
+                probs.push_back(p);
+                if (p>0) entropy -= p*std::log(p);
+            }
         }
         const auto end = symbols.begin() + std::min<size_t>(7, symbols.size());
         std::partial_sort(symbols.begin(), end, symbols.end(), [](const Symbol& a, const Symbol& b) {
@@ -98,17 +141,32 @@ Reading beam_decode(int steps, const std::string& alphabet, Logit logit, Frequen
         return a.mass < b.mass;
     });
     const bool code = winner->text.find_first_of("0123456789") != std::string::npos;
-    double total = 0, top = 0;
+    double total = 0, top = 0, second = 0, visual = 0, kept = 0;
     Reading result;
     for (const auto& path : next) {
         double mass = path.mass;
-        if (!code) mass *= std::pow(1. + frequency(path.text), 1.25);
+        kept += mass;
+        if (!code) mass *= std::min(200., std::pow(1. + frequency(path.text), 1.25));
         total += mass;
-        if (mass > top) { top = mass; result.text = path.text; }
+        if (mass > top) {
+            second=top; top=mass; result.text=path.text; visual=path.mass;
+        } else second=std::max(second,mass);
     }
     if (!result.text.empty()) {
         double adjusted = top*(1+result.text.size());
         result.score = adjusted/(adjusted + total-top + 1e-5*top);
+        if (evidence) {
+            const auto& s=result.text;
+            double p=sequence_mass(probs,steps,alphabet,s);
+            bool digit=s.find_first_of("0123456789")!=std::string::npos;
+            bool lower=s.find_first_of("abcdefghijklmnopqrstuvwxyz")!=std::string::npos;
+            bool upper=s.find_first_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ")!=std::string::npos;
+            *evidence={1.,std::log(top/(total-top+1e-5*top)),std::log1p(s.size()),
+                std::log((p+1e-10)/(1.-std::min(1.,p)+1e-10)),std::log(top/visual),
+                std::log(winner->mass/visual),entropy,weakest,kept,
+                std::log(top/(second+1e-5*top)),double(digit),double(digit&&(lower||upper)),
+                double(lower&&upper),double(frequency(s)>0),double(s!=winner->text)};
+        }
     }
     return result;
 }

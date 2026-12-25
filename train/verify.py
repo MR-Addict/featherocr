@@ -11,7 +11,8 @@ import onnxruntime as ort
 import torch
 
 from backbone import WORK, Reader
-from export import vocabulary
+from export import checkpoint_info, vocabulary
+from general import pixels
 from labels import ALPHABET
 
 
@@ -36,15 +37,6 @@ def decode_beam(probs, counts):
     return max(words, key=lambda t: words[t] * (1 + counts.get(t.lower(), 0))**1.25)
 
 
-def pixels(path):
-    im = cv2.imread(str(path))
-    h, w = im.shape[:2]
-    width = min(128, max(12, round(w*38.4/h)))
-    x = np.zeros((32,128,3), dtype=np.float32)
-    x[:, :width] = cv2.resize(im, (width,32)).astype('f4')/127.5 - 1
-    return x.transpose(2,0,1)
-
-
 def infer(path, binary='out/build/featherocr'):
     result = subprocess.run([binary, path, '--json'], capture_output=True, text=True, timeout=15)
     if result.returncode not in (0,4):
@@ -56,7 +48,8 @@ def verify():
     torch.set_num_threads(3)
     model = Reader().eval()
     checkpoint = Path('out/models/checkpoint.txt').read_text().strip()
-    model.load_state_dict(torch.load(WORK/f'{checkpoint}.pt', map_location='cpu', weights_only=True))
+    path, width = checkpoint_info(checkpoint)
+    model.load_state_dict(torch.load(path, map_location='cpu', weights_only=True))
     session = ort.InferenceSession('out/models/labels.onnx')
     with (WORK/'train.jsonl').open() as f:
         rows = [r for r in map(json.loads, f) if r['split']=='dev'][:500]
@@ -67,7 +60,7 @@ def verify():
     predictions = []
     with torch.no_grad():
         for i in range(0, len(paths), 16):
-            batch = np.stack([pixels(path) for path in paths[i:i+16]])
+            batch = np.stack([pixels(cv2.imread(str(path)), width) for path in paths[i:i+16]])
             output = session.run(None, {'x': batch})[0]
             reference = model(torch.from_numpy(batch)).softmax(-1).numpy()
             np.testing.assert_allclose(output, reference, atol=.001, rtol=.001)

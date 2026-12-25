@@ -30,7 +30,7 @@ wheels = [
 
 [[package]]
 name = "featherocr"
-version = "0.5.0"
+version = "0.6.0"
 source = { virtual = "." }
 dependencies = [
     { name = "pillow", marker = "platform_machine == 'arm64' and sys_platform == 'darwin'" },

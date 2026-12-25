@@ -73,14 +73,24 @@ def generate(source, dest, arm, version):
     config = json.loads((source/'config.json').read_text())
     words = json.loads((source/'vocabulary.json').read_text())
     if (config['version'] != version or config['alphabet'] != string.digits+string.ascii_letters
-            or (config['input_width'], config['input_height']) != (128,32)
+            or (config['input_width'], config['input_height']) != (192, 32)
             or not 0 < config['threshold'] < 1):
         raise ValueError('incompatible model configuration')
+    sizes = {'reliability': 15, 'ranking': 15, 'joint': 3}
+    for key, size in sizes.items():
+        values = config.get(key)
+        if (not isinstance(values, list) or len(values) != size or
+                not all(type(v) in (int, float) and math.isfinite(v) for v in values)):
+            raise ValueError(f'invalid {key} coefficients')
     graph, weights = convert((source/'featherocr.param').read_text(),
                              (source/'featherocr.bin').read_bytes(), arm)
     dest.mkdir(parents=True, exist_ok=True)
     (dest/'threshold.h').write_text(f"constexpr double threshold = {config['threshold']};\n")
     with (dest/'weights.h').open('w') as f:
+        print(f"constexpr int input_width = {config['input_width']}, input_height = {config['input_height']};",file=f)
+        print('#define FEATHER_SECOND_VIEW 1', file=f)
+        for key in sizes:
+            print(f'constexpr double {key}[] = {{' + ','.join(map(str, config[key])) + '};', file=f)
         print(f'constexpr char alphabet[] = "{config["alphabet"]}";', file=f)
         print('constexpr unsigned short gelu_table[] = {', file=f)
         table = list(gelu_table())

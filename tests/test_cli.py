@@ -33,3 +33,13 @@ class CliTest(unittest.TestCase):
             output = json.loads(result.stdout)
             self.assertEqual(output['text'], '')
             self.assertEqual(output['status'], 'empty')
+            self.assertNotIn('candidate',output)
+
+    def test_review_is_opt_in(self):
+        buf = io.BytesIO()
+        Image.new('L',(64,24),255).save(buf,format='PNG')
+        cmd = [os.environ['FEATHER_CLI'],'-']
+        result = subprocess.run(cmd+['--json','--include-candidate'],input=buf.getvalue(),capture_output=True)
+        self.assertEqual(result.returncode,4)
+        self.assertEqual(json.loads(result.stdout)['candidate'],'')
+        self.assertEqual(subprocess.run(cmd+['--include-candidate'],input=b'').returncode,2)

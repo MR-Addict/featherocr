@@ -17,7 +17,13 @@
 #define STB_IMAGE_IMPLEMENTATION
 #include <stb_image.h>
 
-static ncnn::Mat input_tensor(std::istream& stream) {
+static int scaled_width(int w, int h, double stretch) {
+    return std::clamp(int(std::nearbyint(w * input_height * stretch / h)), 12, input_width);
+}
+
+static ncnn::Mat resize_line(const unsigned char* pixels, int w, int h, int dw);
+
+static ncnn::Mat input_tensor(std::istream& stream, ncnn::Mat* alternate=nullptr) {
     constexpr int limit = 1024 * 1024;
     if (!stream) throw std::invalid_argument("cannot open input");
     std::vector<unsigned char> bytes;
@@ -35,19 +41,25 @@ static ncnn::Mat input_tensor(std::istream& stream) {
         stbi_load_from_memory(bytes.data(), bytes.size(), &w, &h, &channels, 3), stbi_image_free);
     if (!pixels) throw std::invalid_argument("image decode failed");
     if (std::equal(pixels.get() + 3, pixels.get() + 3*w*h, pixels.get())) return {};
-    // Allow horizontal space for short words; keep the time axis at 16 steps.
-    const int dw = std::clamp(int(std::nearbyint(w * 32.0 * 1.2 / h)), 12, 128);
-    ncnn::Mat input(128, 32, 3);
+    const int dw = scaled_width(w,h,1.2);
+    const int second_width = scaled_width(w,h,.95);
+    if (alternate && dw != second_width)
+        *alternate = resize_line(pixels.get(),w,h,second_width);
+    return resize_line(pixels.get(),w,h,dw);
+}
+
+static ncnn::Mat resize_line(const unsigned char* pixels, int w, int h, int dw) {
+    ncnn::Mat input(input_width, input_height, 3);
     input.fill(0.f);
-    for (int y = 0; y < 32; ++y) {
-        const double sy = std::clamp((y + .5) * h / 32 - .5, 0., h - 1.);
+    for (int y = 0; y < input_height; ++y) {
+        const double sy = std::clamp((y + .5) * h / input_height - .5, 0., h - 1.);
         const int top = int(sy), bottom = std::min(top + 1, h - 1);
         for (int x = 0; x < dw; ++x) {
             const double sx = std::clamp((x + .5) * w / dw - .5, 0., w - 1.);
             const int left = int(sx), right = std::min(left + 1, w - 1);
             for (int c = 0; c < 3; ++c) {
                 auto sample = [&](int row) {
-                    auto p = pixels.get() + 3*row*w + (2-c); // stb RGB to BGR
+                    auto p = pixels + 3*row*w + (2-c); // stb RGB to BGR
                     return p[left*3] + (p[right*3] - p[left*3]) * (sx - left);
                 };
                 const double a = sample(top), b = sample(bottom);
@@ -58,8 +70,29 @@ static ncnn::Mat input_tensor(std::istream& stream) {
     return input;
 }
 
+static Reading infer(const ncnn::Net& net, const ncnn::Mat& input, Evidence* evidence) {
+    auto ex = net.create_extractor();
+    ncnn::Mat output;
+    if (ex.input("in0", input) || ex.extract("out0", output) || output.c != 1 ||
+        output.h != input_width/8 || output.w != sizeof alphabet || output.elempack != 1)
+        throw std::runtime_error("invalid model output");
+    auto frequency = [](std::string key) {
+        for (auto& c : key) if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+        auto entry = std::lower_bound(std::begin(vocabulary), std::end(vocabulary), key,
+            [](const Entry& e, std::string_view k) { return e.text < k; });
+        return entry != std::end(vocabulary) && entry->text == key ? entry->count : 0;
+    };
+    auto logit = [&](int c, int t) { return output.row(t)[c]; };
+    return beam_decode(output.h, alphabet, logit, frequency, evidence);
+}
+
 Reading recognize(std::istream& stream) {
+#ifdef FEATHER_SECOND_VIEW
+    ncnn::Mat alternate;
+    auto input = input_tensor(stream,&alternate);
+#else
     auto input = input_tensor(stream);
+#endif
     if (input.empty()) return {};
     ncnn::Net net;
 #ifdef FEATHER_ARM64
@@ -72,16 +105,34 @@ Reading recognize(std::istream& stream) {
     net.opt.use_fp16_packed = net.opt.use_fp16_storage = net.opt.use_fp16_arithmetic = false;
     if (net.load_param_mem(graph) || net.load_model(weights) != int(sizeof weights))
         throw std::runtime_error("model load failed");
-    auto ex = net.create_extractor();
-    ncnn::Mat output;
-    if (ex.input("in0", input) || ex.extract("out0", output) || output.c != 1 ||
-        output.h != 16 || output.w != sizeof alphabet || output.elempack != 1)
-        throw std::runtime_error("invalid model output");
-    auto frequency = [](std::string key) {
-        for (auto& c : key) if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
-        auto entry = std::lower_bound(std::begin(vocabulary), std::end(vocabulary), key,
-            [](const Entry& e, std::string_view k) { return e.text < k; });
-        return entry != std::end(vocabulary) && entry->text == key ? entry->count : 0;
+#ifdef FEATHER_SECOND_VIEW
+    Evidence evidence{};
+    auto reading = infer(net,input,&evidence);
+    auto rank = [](const Reading& r, const Evidence& e) {
+        if (r.text.empty()) return -40.;
+        double value=0;
+        for (size_t i=0; i<e.size(); ++i) value+=e[i]*ranking[i];
+        return value;
     };
-    return beam_decode(output.h, alphabet, [&](int c, int t) { return output.row(t)[c]; }, frequency);
+    Evidence other=evidence;
+    auto second = alternate.empty() ? reading : infer(net,alternate,&other);
+    if (rank(second,other)>rank(reading,evidence)) {
+        std::swap(reading,second);
+        std::swap(evidence,other);
+    }
+    if (!reading.text.empty()) {
+        static_assert(std::size(reliability) == std::tuple_size<Evidence>::value);
+        static_assert(std::size(ranking) == std::tuple_size<Evidence>::value);
+        static_assert(std::size(joint) == 3);
+        double value = 0;
+        for (size_t i=0; i<evidence.size(); ++i) value += evidence[i]*reliability[i];
+        double agreement = reading.text==second.text;
+        double weaker = std::clamp(rank(second,other),-8.,8.);
+        value += agreement*joint[0] + weaker*joint[1] + agreement*weaker*joint[2];
+        reading.score = 1./(1.+std::exp(-value));
+    }
+    return reading;
+#else
+    return infer(net,input,nullptr);
+#endif
 }

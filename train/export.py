@@ -84,20 +84,28 @@ def gelu_table():
     return y.astype('f4').view('u4') >> 16
 
 
+def checkpoint_info(checkpoint):
+    if checkpoint == 'selected':
+        return Path('out/v06/selected.pt'), 192
+    return WORK/f'{checkpoint}.pt', 128
+
+
 def export(checkpoint='reader'):
     model = Reader().eval()
-    model.load_state_dict(torch.load(WORK/f'{checkpoint}.pt', map_location='cpu', weights_only=True))
+    path, width = checkpoint_info(checkpoint)
+    model.load_state_dict(torch.load(path, map_location='cpu', weights_only=True))
     OUT.mkdir(exist_ok=True)
     (OUT/'checkpoint.txt').write_text(checkpoint+'\n')
     onnx.save(model.export(), OUT/'labels.onnx')
     subprocess.run([Path('out/.venv/bin/pnnx').resolve(), 'labels.onnx',
-                    'inputshape=[1,3,32,128]', 'fp16=0'], cwd=OUT, check=True)
+                    f'inputshape=[1,3,32,{width}]', 'fp16=0'], cwd=OUT, check=True)
     params, weights = OUT/'labels.ncnn.param', OUT/'labels.ncnn.bin'
     graph, data = pack(params.read_text(), weights.read_bytes())
     params.write_text(graph)
     weights.write_bytes(data)
     (OUT/'threshold.h').write_text('constexpr double threshold = 0;\n')
     with (OUT/'weights.h').open('w') as header:
+        print(f'constexpr int input_width = {width}, input_height = 32;', file=header)
         print(f'constexpr char alphabet[] = "{ALPHABET}";', file=header)
         print('constexpr unsigned short gelu_table[] = {', file=header)
         for block in np.split(gelu_table(), 1024):
@@ -118,5 +126,5 @@ if __name__ == '__main__':
     import argparse
     parser = argparse.ArgumentParser(description=__doc__)
     variants = [f'domain-{arm}{suffix}' for arm in ('easy','hard','focus') for suffix in ('','-2','-3')]
-    parser.add_argument('--checkpoint', choices=['reader','clean','hard','focus',*variants], default='reader')
+    parser.add_argument('--checkpoint', choices=['reader','clean','hard','focus','selected',*variants], default='reader')
     export(parser.parse_args().checkpoint)
