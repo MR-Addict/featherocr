@@ -96,7 +96,9 @@ def export(checkpoint='reader'):
     model.load_state_dict(torch.load(path, map_location='cpu', weights_only=True))
     OUT.mkdir(exist_ok=True)
     (OUT/'checkpoint.txt').write_text(checkpoint+'\n')
-    onnx.save(model.export(), OUT/'labels.onnx')
+    onnx_path = OUT/'labels.onnx'
+    onnx.save(model.export(), onnx_path)
+    (OUT/'featherocr.onnx').write_bytes(onnx_path.read_bytes())
     subprocess.run([Path('out/.venv/bin/pnnx').resolve(), 'labels.onnx',
                     f'inputshape=[1,3,32,{width}]', 'fp16=0'], cwd=OUT, check=True)
     params, weights = OUT/'labels.ncnn.param', OUT/'labels.ncnn.bin'

@@ -112,4 +112,6 @@ class EmbedTests(unittest.TestCase):
         config = json.loads(Path('model/manifest.json').read_text())
         self.assertTrue(config['url'].endswith(f"/v{config['version']}/featherocr-model.tar.gz"))
         self.assertRegex(config['sha256'], r'^[0-9a-f]{64}$')
+        self.assertIn('featherocr.onnx', config['files'])
+        self.assertRegex(config['files']['featherocr.onnx'], r'^[0-9a-f]{64}$')
         self.assertIn('VERSION '+config['version']+' ', Path('CMakeLists.txt').read_text())

@@ -1,0 +1,66 @@
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.dirname(fileURLToPath(import.meta.url));
+const stageDir = path.resolve(root, '../out/web/stage');
+
+const MIME: Record<string, string> = {
+  '.json': 'application/json',
+  '.onnx': 'application/octet-stream',
+  '.wasm': 'application/wasm',
+  '.mjs': 'application/javascript',
+};
+
+// Serve staged model/ and ort/ assets from out/web/stage during `vite dev`,
+// and copy them into out/web/dist/ during `vite build`, keeping web/ clean.
+function stagedAssetsPlugin() {
+  return {
+    name: 'featherocr-staged-assets',
+    configureServer(server: { middlewares: { use: (fn: (req: any, res: any, next: any) => void) => void } }) {
+      server.middlewares.use((req, res, next) => {
+        const rawUrl = (req.url || '').split('?')[0];
+        if (!rawUrl.startsWith('/model/') && !rawUrl.startsWith('/ort/')) {
+          return next();
+        }
+        const safePath = path.normalize(rawUrl).replace(/^(\.\.[/\\])+/, '');
+        const filePath = path.join(stageDir, safePath);
+        if (filePath.startsWith(stageDir) && fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
+          const ext = path.extname(filePath);
+          res.setHeader('Content-Type', MIME[ext] || 'application/octet-stream');
+          fs.createReadStream(filePath).pipe(res);
+          return;
+        }
+        next();
+      });
+    },
+    closeBundle() {
+      const distDir = path.resolve(root, '../out/web/dist');
+      for (const subdir of ['model', 'ort']) {
+        const src = path.join(stageDir, subdir);
+        const dst = path.join(distDir, subdir);
+        if (fs.existsSync(src)) {
+          fs.cpSync(src, dst, { recursive: true });
+        }
+      }
+    },
+  };
+}
+
+export default defineConfig({
+  base: './',
+  plugins: [react(), stagedAssetsPlugin()],
+  build: {
+    outDir: '../out/web/dist',
+    emptyOutDir: true,
+    target: 'es2022',
+  },
+  server: {
+    port: 5173,
+    fs: {
+      allow: [root, stageDir],
+    },
+  },
+});

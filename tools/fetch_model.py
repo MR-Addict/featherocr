@@ -10,7 +10,7 @@ import tarfile
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-FILES = ('config.json', 'featherocr.bin', 'featherocr.param')
+FILES = ('config.json', 'featherocr.bin', 'featherocr.onnx', 'featherocr.param')
 ARCHIVE = 'featherocr-model.tar.gz'
 
 

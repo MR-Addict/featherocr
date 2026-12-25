@@ -31,9 +31,12 @@ class ReleaseModelTest(unittest.TestCase):
         with patch.object(model, 'ROOT', self.root), patch.object(model.subprocess, 'run') as download:
             self.assertEqual(model.resolve(self.spec), folder)
             self.assertEqual(model.resolve(self.spec, self.source), self.source.resolve())
-            (folder/'featherocr.bin').write_bytes(b'corrupt')
-            with self.assertRaises(ValueError):
-                model.resolve(self.spec)
+            for name in ('featherocr.bin', 'featherocr.onnx'):
+                original = (folder/name).read_bytes()
+                (folder/name).write_bytes(b'corrupt')
+                with self.assertRaises(ValueError):
+                    model.resolve(self.spec)
+                (folder/name).write_bytes(original)
             download.assert_not_called()
 
     def test_invalid_download_never_enters_cache(self):
