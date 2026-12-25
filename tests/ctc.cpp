@@ -41,5 +41,21 @@ int main() {
         beam_decode(1, "A", [](int,int){return NAN;}, neutral);
         return 11;
     } catch (const std::runtime_error&) {}
+    auto visual = [&](std::vector<int> ids) {
+        return beam_decode_visual(ids.size(), "01aA",
+            [&](int c, int t) { return ids[t] == c ? 12.f : 0.f; }, 24);
+    };
+    if (!visual({0,0,0}).text.empty()) return 30;
+    if (visual({1,1,0,1,2,2,0,3,4}).text != "001aA") return 31;
+    if (visual({1,2,3,4,1,2,3,4,1,2,3,4,1,2,3,4,1,2,3,4,1,2,3,4}).text
+            != "01aA01aA01aA01aA01aA01aA") return 32;
+    auto uncertain_visual = beam_decode_visual(1, "AB", [](int c, int) { return c ? 1.f : 0.f; });
+    if (!(uncertain_visual.score > 0 && uncertain_visual.score < 1)) return 33;
+    auto confident_visual = visual({1});
+    if (confident_visual.text != "0" || confident_visual.score < .99) return 34;
+    try {
+        beam_decode_visual(1, "A", [](int,int){return NAN;});
+        return 35;
+    } catch (const std::runtime_error&) {}
     return 0;
 }

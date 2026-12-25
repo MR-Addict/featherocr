@@ -41,14 +41,19 @@ static ncnn::Mat input_tensor(std::istream& stream, ncnn::Mat* alternate=nullptr
         stbi_load_from_memory(bytes.data(), bytes.size(), &w, &h, &channels, 3), stbi_image_free);
     if (!pixels) throw std::invalid_argument("image decode failed");
     if (std::equal(pixels.get() + 3, pixels.get() + 3*w*h, pixels.get())) return {};
+#ifdef FEATHER_VISUAL_V07
+    return resize_line(pixels.get(),w,h,scaled_width(w,h,1.0));
+#else
     const int dw = scaled_width(w,h,1.2);
     const int second_width = scaled_width(w,h,.95);
     if (alternate && dw != second_width)
         *alternate = resize_line(pixels.get(),w,h,second_width);
     return resize_line(pixels.get(),w,h,dw);
+#endif
 }
 
 static ncnn::Mat resize_line(const unsigned char* pixels, int w, int h, int dw) {
+#ifndef FEATHER_VISUAL_V07
     ncnn::Mat input(input_width, input_height, 3);
     input.fill(0.f);
     for (int y = 0; y < input_height; ++y) {
@@ -68,6 +73,42 @@ static ncnn::Mat resize_line(const unsigned char* pixels, int w, int h, int dw) 
         }
     }
     return input;
+#else
+    // Matches train/online_synth.py::resize_line(width=224, height=48,
+    // stretch=1.0, pad_mode='replicate') exactly: half-pixel bilinear sampling,
+    // float64 accumulation, uint8 rounding by floor(v + 0.5), then edge replicate
+    // to fill remaining columns, RGB -> BGR and x / 127.5 - 1.
+    ncnn::Mat input(input_width, input_height, 3);
+    input.fill(0.f);
+    for (int y = 0; y < input_height; ++y) {
+        const double sy = std::clamp((y + 0.5) * h / input_height - 0.5, 0., h - 1.);
+        const int top = int(sy);
+        const int bottom = std::min(top + 1, h - 1);
+        const double fy = sy - top;
+        for (int c = 0; c < 3; ++c) {
+            float* row = input.channel(c).row(y);
+            for (int x = 0; x < dw; ++x) {
+                const double sx = std::clamp((x + 0.5) * w / dw - 0.5, 0., w - 1.);
+                const int left = int(sx);
+                const int right = std::min(left + 1, w - 1);
+                const double fx = sx - left;
+                auto sample = [&](int line) {
+                    const unsigned char* p = pixels + 3 * line * w;
+                    const int offset = 2 - c; // stb RGB -> BGR
+                    return double(p[left * 3 + offset])
+                           + (double(p[right * 3 + offset]) - double(p[left * 3 + offset])) * fx;
+                };
+                const double a = sample(top);
+                const double b = sample(bottom);
+                double value = std::floor(a + (b - a) * fy + 0.5);
+                value = std::clamp(value, 0., 255.);
+                row[x] = float(value) / 127.5f - 1.f;
+            }
+            for (int x = dw; x < input_width; ++x) row[x] = row[dw - 1];
+        }
+    }
+    return input;
+#endif
 }
 
 static Reading infer(const ncnn::Net& net, const ncnn::Mat& input, Evidence* evidence) {
@@ -76,6 +117,11 @@ static Reading infer(const ncnn::Net& net, const ncnn::Mat& input, Evidence* evi
     if (ex.input("in0", input) || ex.extract("out0", output) || output.c != 1 ||
         output.h != input_width/8 || output.w != sizeof alphabet || output.elempack != 1)
         throw std::runtime_error("invalid model output");
+#ifdef FEATHER_VISUAL_V07
+    (void)evidence;
+    auto logit = [&](int c, int t) { return output.row(t)[c]; };
+    return beam_decode_visual(output.h, alphabet, logit, 24);
+#else
     auto frequency = [](std::string key) {
         for (auto& c : key) if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
         auto entry = std::lower_bound(std::begin(vocabulary), std::end(vocabulary), key,
@@ -84,10 +130,13 @@ static Reading infer(const ncnn::Net& net, const ncnn::Mat& input, Evidence* evi
     };
     auto logit = [&](int c, int t) { return output.row(t)[c]; };
     return beam_decode(output.h, alphabet, logit, frequency, evidence);
+#endif
 }
 
 Reading recognize(std::istream& stream) {
-#ifdef FEATHER_SECOND_VIEW
+#if defined(FEATHER_VISUAL_V07)
+    auto input = input_tensor(stream);
+#elif defined(FEATHER_SECOND_VIEW)
     ncnn::Mat alternate;
     auto input = input_tensor(stream,&alternate);
 #else
@@ -105,7 +154,9 @@ Reading recognize(std::istream& stream) {
     net.opt.use_fp16_packed = net.opt.use_fp16_storage = net.opt.use_fp16_arithmetic = false;
     if (net.load_param_mem(graph) || net.load_model(weights) != int(sizeof weights))
         throw std::runtime_error("model load failed");
-#ifdef FEATHER_SECOND_VIEW
+#if defined(FEATHER_VISUAL_V07)
+    return infer(net,input,nullptr);
+#elif defined(FEATHER_SECOND_VIEW)
     Evidence evidence{};
     auto reading = infer(net,input,&evidence);
     auto rank = [](const Reading& r, const Evidence& e) {

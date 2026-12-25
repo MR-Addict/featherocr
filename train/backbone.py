@@ -45,9 +45,10 @@ def backbone(height=32):
 
 class Reader(nn.Module):
     """Trainable equivalent of the pinned ONNX graph. Preserve tensor names for export."""
-    def __init__(self):
+    def __init__(self, height=32):
         super().__init__()
-        graph = backbone().graph
+        self.height = height
+        graph = backbone(height).graph
         p = {v.name: torch.tensor(onnx.numpy_helper.to_array(v)) for v in graph.initializer}
         self.c = nn.ModuleList()
         self.norm = nn.ModuleList()
@@ -89,7 +90,7 @@ class Reader(nn.Module):
             self.fc.append(layer)
 
     def export(self):
-        net = backbone()
+        net = backbone(self.height)
         for t in net.graph.initializer:
             if t.name in self.source:
                 param, transpose = self.source[t.name]

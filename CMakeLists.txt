@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(FeatherOCR VERSION 0.6.0 LANGUAGES CXX)
+project(FeatherOCR VERSION 0.7.0 LANGUAGES CXX)
 
 add_executable(featherocr src/main.cpp)
 target_compile_features(featherocr PRIVATE cxx_std_17)
@@ -58,7 +58,7 @@ if(FEATHER_MODEL)
       COMMAND ${Python3_EXECUTABLE} -B tools/embed.py "${model_dir}" "${generated}" ${arch} ${PROJECT_VERSION}
       WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
       DEPENDS tools/embed.py model/manifest.json "${model_dir}/featherocr.param" "${model_dir}/featherocr.bin"
-              "${model_dir}/config.json" "${model_dir}/vocabulary.json"
+              "${model_dir}/config.json"
       VERBATIM)
     target_sources(featherocr PRIVATE "${generated}/weights.h" "${generated}/threshold.h")
     target_include_directories(featherocr BEFORE PRIVATE "${generated}")

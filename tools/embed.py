@@ -71,6 +71,33 @@ def gelu_table():
 
 def generate(source, dest, arm, version):
     config = json.loads((source/'config.json').read_text())
+    if config.get('decoder') == 'visual':
+        threshold = config.get('threshold')
+        if (config.get('version') != version
+                or config.get('alphabet') != string.digits+string.ascii_letters
+                or config.get('input_width') != 224 or config.get('input_height') != 48
+                or (type(threshold) not in (int, float) or not math.isfinite(threshold)
+                    or not 0 < threshold < 1)):
+            raise ValueError('incompatible model configuration')
+        graph, weights = convert((source/'featherocr.param').read_text(),
+                                 (source/'featherocr.bin').read_bytes(), arm)
+        dest.mkdir(parents=True, exist_ok=True)
+        (dest/'threshold.h').write_text(f"constexpr double threshold = {threshold};\n")
+        with (dest/'weights.h').open('w') as f:
+            print('#define FEATHER_VISUAL_V07 1', file=f)
+            print(f"constexpr int input_width = {config['input_width']}, input_height = {config['input_height']};",file=f)
+            print(f'constexpr char alphabet[] = "{config["alphabet"]}";', file=f)
+            print('constexpr unsigned short gelu_table[] = {', file=f)
+            table = list(gelu_table())
+            for i in range(0,len(table),64):
+                print(','.join(map(str,table[i:i+64]))+',', file=f)
+            print('};', file=f)
+            print('constexpr char graph[] = R"NCNN(' + graph + ')NCNN";', file=f)
+            print('alignas(64) constexpr unsigned char weights[] = {', file=f)
+            for i in range(0,len(weights),64):
+                print(','.join(map(str, weights[i:i+64]))+',', file=f)
+            print('};', file=f)
+        return
     words = json.loads((source/'vocabulary.json').read_text())
     if (config['version'] != version or config['alphabet'] != string.digits+string.ascii_letters
             or (config['input_width'], config['input_height']) != (192, 32)

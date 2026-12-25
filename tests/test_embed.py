@@ -30,6 +30,39 @@ class EmbedTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     generate(path,path,True,'test')
 
+    def test_visual_v07_embed(self):
+        with tempfile.TemporaryDirectory(dir='out') as folder:
+            path = Path(folder)
+            alphabet = string.digits+string.ascii_letters
+            config = dict(version='test',decoder='visual',alphabet=alphabet,
+                          input_width=224,input_height=48,threshold=.9)
+            (path/'featherocr.param').write_text('7767517\n2 2\nInput in0 0 1 in0\nSoftmax last 1 1 in0 out0\n')
+            (path/'featherocr.bin').write_bytes(b'')
+            (path/'config.json').write_text(json.dumps(config))
+            generate(path,path,True,'test')
+            header = (path/'weights.h').read_text()
+            self.assertIn('#define FEATHER_VISUAL_V07 1', header)
+            self.assertIn('input_width = 224', header)
+            self.assertIn('input_height = 48', header)
+            self.assertIn(f'alphabet[] = "{alphabet}"', header)
+            for symbol in ['gelu_table[]','graph[]','weights[]']:
+                self.assertIn(symbol, header)
+            self.assertNotIn('FEATHER_SECOND_VIEW', header)
+            self.assertNotIn('vocabulary', header)
+            self.assertIn('threshold', (path/'threshold.h').read_text())
+            for bad in [dict(config,input_width=192), dict(config,input_height=32),
+                        dict(config,threshold=0), dict(config,threshold=1),
+                        dict(config,threshold=float('nan')), dict(config,alphabet='012'),
+                        dict(config,threshold='0.9'),
+                        {k:v for k,v in config.items() if k!='alphabet'},
+                        {k:v for k,v in config.items() if k!='threshold'},
+                        {k:v for k,v in config.items() if k!='input_width'},
+                        {k:v for k,v in config.items() if k!='input_height'},
+                        {k:v for k,v in config.items() if k!='version'}]:
+                (path/'config.json').write_text(json.dumps(bad))
+                with self.assertRaises(ValueError):
+                    generate(path,path,True,'test')
+
     def test_both_layouts(self):
         graph = ('7767517\n3 3\nInput in0 0 1 in0\n'
                  'Convolution point 1 1 in0 x 0=96 1=1 6=768\n'
