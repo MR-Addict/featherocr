@@ -1488,3 +1488,12 @@ CC BY 4.0 https://creativecommons.org/licenses/by/4.0/
 Crops: https://huggingface.co/datasets/MiXaiLL76/TextOCR_OCR
 Filtered, deduplicated and converted to grayscale; images not included.
 ```
+
+
+## v0.8.0 训练与评估数据补充（MIT License）
+
+以下数据集仅用于模型训练或离线评估，未随可执行文件或模型包分发：
+
+- **MiXaiLL76/7SEG_OCR**（revision `59873e636d5bd8bd850b3ba5788ee761cef5e895`）— MIT License
+- **chakibmed/bp-monitor-seven-segment**（revision `c7ff0c48ca664eef2c5a8161b56a7be8fb7b8e59`）— MIT License
+- **MiXaiLL76/IIIT5K_OCR**（revision `d0a25a5bd51d121ae00ac59bfbabdc15381bd9f5`）— MIT License
