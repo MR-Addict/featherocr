@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { SampleGallery } from './components/SampleGallery';
+import { compareWithSample } from './ocr/compare';
 import { loadOcrEngine, type OcrEngine } from './ocr/engine';
 import type { OcrResult, SampleItem } from './ocr/types';
 import { SAMPLES } from './samples';
@@ -27,6 +29,20 @@ function BrandMark() {
         d="M8.5 12h7M11 8.5l-2.5 7M15.5 8.5L13 15.5"
         stroke="currentColor"
         strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function UploadIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M12 16V5M7.5 9.5L12 5l4.5 4.5M5 16v1.5A2.5 2.5 0 0 0 7.5 20h9a2.5 2.5 0 0 0 2.5-2.5V16"
+        stroke="currentColor"
+        strokeWidth="1.9"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
@@ -202,6 +218,12 @@ export function App() {
   const scorePct = result ? Math.round(result.score * 1000) / 10 : 0;
   const thresholdPct = result ? Math.round(result.threshold * 1000) / 10 : 0;
   const hasContent = Boolean(error || previewUrl || isRunning || result);
+  const activeSample = useMemo(
+    () => (activeSampleId ? SAMPLES.find((sample) => sample.id === activeSampleId) ?? null : null),
+    [activeSampleId]
+  );
+  const verdict =
+    result && activeSample && !isRunning ? compareWithSample(activeSample, result) : null;
 
   return (
     <div className="page">
@@ -225,7 +247,7 @@ export function App() {
           {engineState.kind === 'ready' && (
             <span className="engine-pill ready">
               <span className="dot" aria-hidden="true" />
-              本地就绪
+              本地就绪 · v{engineState.engine.config.version}
             </span>
           )}
           {engineState.kind === 'error' && (
@@ -249,6 +271,25 @@ export function App() {
           </a>
         </nav>
       </header>
+
+      <section className="capability-strip" aria-label="模型能力概览">
+        <div className="capability-item">
+          <strong>本地离线</strong>
+          <span>模型与推理均在浏览器内完成</span>
+        </div>
+        <div className="capability-item">
+          <strong>62 字符集</strong>
+          <span>0–9、A–Z、a–z，区分大小写</span>
+        </div>
+        <div className="capability-item">
+          <strong>224×48 单视图</strong>
+          <span>纯视觉 CTC，不依赖内置词表</span>
+        </div>
+        <div className="capability-item">
+          <strong>校准拒识</strong>
+          <span>低置信结果输出为空，降低误报</span>
+        </div>
+      </section>
 
       <main className="main">
         {engineState.kind === 'error' && (
@@ -303,7 +344,9 @@ export function App() {
               </div>
             ) : (
               <div className="dropzone-empty">
-                <div className="dropzone-icon" aria-hidden="true">↑</div>
+                <div className="dropzone-icon" aria-hidden="true">
+                  <UploadIcon />
+                </div>
                 <p className="dropzone-title">点击上传、拖拽或粘贴图片</p>
                 <p className="dropzone-hint">PNG / JPEG · ≤ 1 MiB · 单行英文或数字</p>
               </div>
@@ -390,7 +433,9 @@ export function App() {
 
                   <div className="score-block">
                     <div className="score-head">
-                      <span>置信度</span>
+                      <span>
+                        置信度 <em className="score-note">仅用于拒识</em>
+                      </span>
                       <strong>{result.score.toFixed(4)}</strong>
                     </div>
                     <div
@@ -406,6 +451,11 @@ export function App() {
                         style={{ left: `${Math.min(100, Math.max(0, thresholdPct))}%` }}
                       />
                     </div>
+                    <div className="score-scale">
+                      <span>0</span>
+                      <span>拒识阈值 {result.threshold.toFixed(3)}</span>
+                      <span>1.0</span>
+                    </div>
                   </div>
 
                   <div className="meta-row">
@@ -416,43 +466,52 @@ export function App() {
                       {result.resizedWidth > 0 ? `${result.resizedWidth}×${result.inputHeight}` : '跳过'}
                     </span>
                   </div>
+
+                  {activeSample && verdict && (
+                    <div className={`expectation ${verdict.state}`}>
+                      <span className="expectation-badge">{verdict.label}</span>
+                      <div className="expectation-body">
+                        <span>
+                          预期 <code>{activeSample.expectedHint}</code> ·{' '}
+                          <span className="expectation-feature">{activeSample.feature}</span>
+                        </span>
+                        <span className="expectation-source">来源：{activeSample.sourceNote}</span>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
           )}
         </section>
 
-        <section className="samples-section">
-          <div className="section-head">
-            <h2>示例图片</h2>
-            <span>点击即刻在本地识别</span>
+        <SampleGallery activeSampleId={activeSampleId} disabled={!isReady} onSelect={handleSample} />
+
+        <section className="boundary-card" aria-label="适用边界">
+          <div className="boundary-head">
+            <h2>适用边界</h2>
+            <span>了解能力范围，获得更稳定的结果</span>
           </div>
-          <div className="samples-grid">
-            {SAMPLES.map((sample) => (
-              <button
-                key={sample.id}
-                type="button"
-                className={`sample-card ${activeSampleId === sample.id ? 'active' : ''}`}
-                disabled={!isReady}
-                onClick={() => void handleSample(sample)}
-              >
-                <div className="sample-thumb">
-                  <img src={sample.url} alt={sample.title} loading="lazy" />
-                </div>
-                <div className="sample-info">
-                  <strong>{sample.title}</strong>
-                  <span className="sample-category">{sample.category}</span>
-                </div>
-              </button>
-            ))}
-          </div>
+          <dl className="boundary-grid">
+            <div className="boundary-item">
+              <dt>输入</dt>
+              <dd>水平单行图片，建议清晰的 2–12 位英文或数字短串，不自动定位文字或分析版面。</dd>
+            </div>
+            <div className="boundary-item">
+              <dt>字符</dt>
+              <dd>支持 0–9、A–Z、a–z，区分大小写并保留前导零；小数点、负号与分隔符可能丢失。</dd>
+            </div>
+            <div className="boundary-item">
+              <dt>结果</dt>
+              <dd>score 仅用于拒识，不代表正确概率；0/O/o、1/I/l 易混淆，关键业务请人工复核。</dd>
+            </div>
+          </dl>
         </section>
       </main>
 
       <footer className="footer">
         <p>
-          识别 <code>0–9</code>、<code>A–Z</code>、<code>a–z</code>，区分大小写并保留前导零 ·{' '}
-          <code>score</code> 仅用于拒识 · ONNX Runtime Web 离线推理
+          全部推理在浏览器本地完成，图片不会上传 · ONNX Runtime Web 单线程 WASM
         </p>
       </footer>
     </div>

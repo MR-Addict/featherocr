@@ -1497,3 +1497,7 @@ Filtered, deduplicated and converted to grayscale; images not included.
 - **MiXaiLL76/7SEG_OCR**（revision `59873e636d5bd8bd850b3ba5788ee761cef5e895`）— MIT License
 - **chakibmed/bp-monitor-seven-segment**（revision `c7ff0c48ca664eef2c5a8161b56a7be8fb7b8e59`）— MIT License
 - **MiXaiLL76/IIIT5K_OCR**（revision `d0a25a5bd51d121ae00ac59bfbabdc15381bd9f5`）— MIT License
+
+## Web 示例图片
+
+网页静态资源中包含的示例裁剪图来自 `7SEG_OCR`（MIT）、`IIIT5K_OCR`（MIT）、`UFPR-AMR` 机械仪表数据与 `ICDAR 2015` 场景数据；验证码示例由项目评估脚本基于 SIL OFL 1.1 训练字体合成，模糊示例由现有示例图处理生成。字体文件不随网页分发。
