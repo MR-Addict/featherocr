@@ -46,8 +46,29 @@ CONFUSABLE_GROUPS = (
     ('w', 'W'),
     ('x', 'X'),
     ('z', 'Z'),
+    ('k', 'K'),
+    ('k', 'x'),
+    ('K', 'X'),
 )
 CONFUSABLE_CHARS = tuple(dict.fromkeys(c for group in CONFUSABLE_GROUPS for c in group))
+
+
+def _confusable_pair_edges() -> tuple[tuple[str, str], ...]:
+    edges = []
+    seen = set()
+    for group in CONFUSABLE_GROUPS:
+        for i, first in enumerate(group):
+            for second in group[i + 1:]:
+                if first == second:
+                    continue
+                key = frozenset((first, second))
+                if key not in seen:
+                    seen.add(key)
+                    edges.append((first, second))
+    return tuple(edges)
+
+
+_CONFUSABLE_PAIR_EDGES = _confusable_pair_edges()
 
 
 def choose_text_mode(rng: random.Random) -> str:
@@ -380,15 +401,27 @@ def _weighted_mixed_captcha_text(rng: random.Random, length: int) -> str:
     return ''.join(chars)
 
 
+# Moderate same-string confusable-pair co-occurrence without distorting the
+# overall 62-character distribution.  With the natural pair rate of uniform
+# strings this keeps roughly a quarter of CAPTCHA strings pair-bearing.
+CAPTCHA_CONFUSABLE_PAIR_PROB = 0.18
+
+
 def _sample_captcha_text(rng: random.Random) -> str:
-    """Favor 4-6 char mixed alphanumeric CAPTCHA strings with confusables."""
-    if rng.random() < 0.65:
-        return _weighted_mixed_captcha_text(rng, rng.randint(4, 6))
-    text = sample_text(rng)
-    if 4 <= len(text) <= 8 and rng.random() < 0.45:
-        index = rng.randrange(len(text))
-        text = text[:index] + rng.choice(CONFUSABLE_CHARS) + text[index + 1:]
-    return text
+    """Sample balanced 4-6 char mixed alphanumeric CAPTCHA strings.
+
+    Characters come uniformly from ALPHABET; a moderate fraction of strings
+    gets an explicit confusable pair from CONFUSABLE_GROUPS so confusables
+    still co-occur in the same string without over-weighting them globally.
+    """
+    length = rng.randint(4, 6)
+    chars = [rng.choice(ALPHABET) for _ in range(length)]
+    if rng.random() < CAPTCHA_CONFUSABLE_PAIR_PROB:
+        first, second = rng.choice(_CONFUSABLE_PAIR_EDGES)
+        i, j = rng.sample(range(length), 2)
+        chars[i] = first
+        chars[j] = second
+    return ''.join(chars)
 
 
 def _light_background_rgb(rng: random.Random, width: int, height: int,
