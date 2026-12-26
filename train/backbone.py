@@ -43,11 +43,26 @@ def backbone(height=32):
     return net
 
 
+class _SoftmaxWrapper(nn.Module):
+    def __init__(self, model):
+        super().__init__()
+        self.model = model
+
+    def forward(self, x):
+        return F.softmax(self.model(x), dim=-1)
+
+
 class Reader(nn.Module):
     """Trainable equivalent of the pinned ONNX graph. Preserve tensor names for export."""
-    def __init__(self, height=32):
+    def __init__(self, height=32, vertical_conv_pool=False, pos_embed_steps=0,
+                 svtr_layers=2):
         super().__init__()
         self.height = height
+        self.vertical_conv_pool = bool(vertical_conv_pool)
+        self.pos_embed_steps = int(pos_embed_steps)
+        if int(svtr_layers) < 2:
+            raise ValueError('svtr_layers must be >= 2')
+        self.svtr_layers = int(svtr_layers)
         graph = backbone(height).graph
         p = {v.name: torch.tensor(onnx.numpy_helper.to_array(v)) for v in graph.initializer}
         self.c = nn.ModuleList()
@@ -88,8 +103,44 @@ class Reader(nn.Module):
             bind(layer.weight, name, transpose=True)
             bind(layer.bias, f'linear_{i}.b_0')
             self.fc.append(layer)
+        self.encoded_channels = self.c[53].out_channels
+
+        if self.vertical_conv_pool:
+            pool_h, pool_w = height // 16, 2
+            self.vertical_pool = nn.Conv2d(
+                self.encoded_channels, self.encoded_channels,
+                kernel_size=(pool_h, pool_w), stride=(pool_h, pool_w),
+                groups=self.encoded_channels, bias=False)
+            with torch.no_grad():
+                self.vertical_pool.weight.fill_(1.0 / (pool_h * pool_w))
+        else:
+            self.vertical_pool = None
+
+        if self.pos_embed_steps > 0:
+            self.pos_embed = nn.Parameter(
+                torch.zeros(1, self.pos_embed_steps, 120))
+        else:
+            self.pos_embed = None
+
+        if self.svtr_layers > 2:
+            for _ in range(2, self.svtr_layers):
+                self.ln.append(nn.LayerNorm(120, eps=1e-5))
+                self.ln.append(nn.LayerNorm(120, eps=1e-5))
+                qkv = nn.Linear(120, 360)
+                attn_out = nn.Linear(120, 120)
+                mlp_up = nn.Linear(120, 240)
+                mlp_down = nn.Linear(240, 120)
+                with torch.no_grad():
+                    attn_out.weight.zero_()
+                    attn_out.bias.zero_()
+                    mlp_down.weight.zero_()
+                    mlp_down.bias.zero_()
+                self.fc.extend([qkv, attn_out, mlp_up, mlp_down])
 
     def export(self):
+        if (self.vertical_conv_pool or self.pos_embed_steps > 0
+                or self.svtr_layers != 2):
+            raise ValueError('use export_onnx for upgraded architecture')
         net = backbone(self.height)
         for t in net.graph.initializer:
             if t.name in self.source:
@@ -100,6 +151,27 @@ class Reader(nn.Module):
                 t.CopyFrom(onnx.numpy_helper.from_array(value.reshape(t.dims), t.name))
         onnx.checker.check_model(net)
         return net
+
+    def export_onnx(self, path, width):
+        """Export the full Reader to ONNX (opset 17) with final Softmax."""
+        width = int(width)
+        if width % 8:
+            raise ValueError('width must be divisible by 8')
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        was_training = self.training
+        self.eval()
+        self._export_shape = (1, width // 8)
+        try:
+            wrapper = _SoftmaxWrapper(self)
+            dummy = torch.zeros(1, 3, self.height, width, dtype=torch.float32)
+            torch.onnx.export(
+                wrapper, dummy, str(path), opset_version=17,
+                input_names=['in0'], output_names=['out0'], dynamo=False)
+        finally:
+            del self._export_shape
+            self.train(was_training)
+        return path
 
     def encode(self, x):
         c = self.c
@@ -117,19 +189,45 @@ class Reader(nn.Module):
                 i += 2
             y = c[i+2](F.gelu(c[i+1](z)))
             x = y if i in (16,43) else z + y
-        return F.avg_pool2d(x, (x.size(2), 2))
+        if self.vertical_conv_pool:
+            return self.vertical_pool(x)
+        return F.avg_pool2d(x, (self.height // 16, 2))
 
-    def forward(self, x):
-        z = self.encode(x)
+    def decode(self, z):
         skip = F.silu(self.norm[0](self.c[54](z)))
         x = F.silu(self.norm[1](self.c[55](z)))
         x = x + F.silu(self.norm[2](self.c[56](x)))
         x = x.squeeze(2).transpose(1, 2)
-        batch, steps, _ = x.shape
+        export_shape = getattr(self, '_export_shape', None)
+        if export_shape is not None:
+            batch, steps = export_shape
+        else:
+            batch, steps, _ = x.shape
+        if self.pos_embed is not None:
+            pos = self.pos_embed
+            if steps != self.pos_embed_steps:
+                pos = F.interpolate(
+                    pos.transpose(1, 2), size=steps, mode='linear',
+                    align_corners=False).transpose(1, 2)
+            x = x + pos
         for i in (0, 4):
             qkv = self.fc[i](self.ln[i//2](x)).reshape(batch, steps, 3, 8, 15)
             q, k, v = qkv.permute(2, 0, 3, 1, 4).unbind(0)
             attn = ((q * (15**-.5)) @ k.transpose(-1, -2)).softmax(-1)
             x = x + self.fc[i+1]((attn @ v).transpose(1, 2).reshape(batch, steps, 120))
             x = x + self.fc[i+3](F.silu(self.fc[i+2](self.ln[i//2+1](x))))
+        for layer_idx in range(2, self.svtr_layers):
+            ln_attn = self.ln[5 + 2 * (layer_idx - 2)]
+            ln_mlp = self.ln[6 + 2 * (layer_idx - 2)]
+            base = 9 + 4 * (layer_idx - 2)
+            qkv = self.fc[base](ln_attn(x)).reshape(batch, steps, 3, 8, 15)
+            q, k, v = qkv.permute(2, 0, 3, 1, 4).unbind(0)
+            attn = ((q * (15**-.5)) @ k.transpose(-1, -2)).softmax(-1)
+            x = x + self.fc[base+1](
+                (attn @ v).transpose(1, 2).reshape(batch, steps, 120))
+            x = x + self.fc[base+3](
+                F.silu(self.fc[base+2](ln_mlp(x))))
         return self.fc[8](self.ln[4](x) + skip.squeeze(2).transpose(1, 2))
+
+    def forward(self, x):
+        return self.decode(self.encode(x))
