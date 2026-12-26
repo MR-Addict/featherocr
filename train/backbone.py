@@ -52,14 +52,75 @@ class _SoftmaxWrapper(nn.Module):
         return F.softmax(self.model(x), dim=-1)
 
 
+class SpatialRectifier(nn.Module):
+    """Lightweight affine STN with zero-initialised identity warm start.
+
+    The affine grid is computed with explicit arithmetic (no F.affine_grid) so
+    that ONNX opset 17, onnxruntime-web and pnnx -> NCNN GridSample export work
+    natively.
+    """
+
+    BOUND = (0.20, 0.35, 0.15, 0.25, 0.20, 0.15)
+
+    def __init__(self, height=48, width=224):
+        super().__init__()
+        self.height = int(height)
+        self.width = int(width)
+        self.conv1 = nn.Conv2d(3, 16, 3, stride=2, padding=1)
+        self.conv2 = nn.Conv2d(16, 32, 3, stride=2, padding=1)
+        self.conv3 = nn.Conv2d(32, 64, 3, stride=2, padding=1)
+        self.pool = nn.AdaptiveAvgPool2d(1)
+        self.fc1 = nn.Linear(64, 32)
+        self.fc2 = nn.Linear(32, 6)
+        with torch.no_grad():
+            self.fc2.weight.zero_()
+            self.fc2.bias.zero_()
+
+        h, w = self.height, self.width
+        ys = (torch.arange(h, dtype=torch.float32) * 2.0 + 1.0) / h - 1.0
+        xs = (torch.arange(w, dtype=torch.float32) * 2.0 + 1.0) / w - 1.0
+        yy, xx = torch.meshgrid(ys, xs, indexing='ij')
+        ones = torch.ones_like(xx)
+        base_grid = torch.stack((xx, yy, ones), dim=-1).reshape(1, h * w, 3)
+        self.register_buffer('base_grid', base_grid.contiguous(), persistent=False)
+        self.register_buffer(
+            'bound', torch.tensor(self.BOUND, dtype=torch.float32), persistent=False)
+        self.register_buffer(
+            'identity', torch.tensor([1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+                                     dtype=torch.float32), persistent=False)
+
+    def forward(self, x):
+        feat = F.relu(self.conv1(x))
+        feat = F.relu(self.conv2(feat))
+        feat = F.relu(self.conv3(feat))
+        pooled = self.pool(feat).flatten(1)
+        raw = self.fc2(F.relu(self.fc1(pooled)))
+        delta = torch.tanh(raw) * self.bound
+        theta = (self.identity + delta).reshape(-1, 2, 3)
+        grid = torch.matmul(self.base_grid, theta.transpose(1, 2))
+        grid = grid.view(-1, self.height, self.width, 2)
+        if x.device.type == 'mps':
+            # MPS grid_sample does not implement border padding; run the warp
+            # on CPU with the identical arithmetic (gradients cross devices).
+            warped = F.grid_sample(
+                x.cpu(), grid.cpu(), mode='bilinear', padding_mode='border',
+                align_corners=False)
+            return warped.to(x.device)
+        return F.grid_sample(x, grid, mode='bilinear', padding_mode='border',
+                             align_corners=False)
+
+
 class Reader(nn.Module):
     """Trainable equivalent of the pinned ONNX graph. Preserve tensor names for export."""
     def __init__(self, height=32, vertical_conv_pool=False, pos_embed_steps=0,
-                 svtr_layers=2):
+                 svtr_layers=2, use_stn=False, stn_width=224):
         super().__init__()
         self.height = height
         self.vertical_conv_pool = bool(vertical_conv_pool)
         self.pos_embed_steps = int(pos_embed_steps)
+        self.use_stn = bool(use_stn)
+        self.stn_width = int(stn_width)
+        self.stn = SpatialRectifier(height, self.stn_width) if self.use_stn else None
         if int(svtr_layers) < 2:
             raise ValueError('svtr_layers must be >= 2')
         self.svtr_layers = int(svtr_layers)
@@ -139,7 +200,7 @@ class Reader(nn.Module):
 
     def export(self):
         if (self.vertical_conv_pool or self.pos_embed_steps > 0
-                or self.svtr_layers != 2):
+                or self.svtr_layers != 2 or self.use_stn):
             raise ValueError('use export_onnx for upgraded architecture')
         net = backbone(self.height)
         for t in net.graph.initializer:
@@ -157,6 +218,8 @@ class Reader(nn.Module):
         width = int(width)
         if width % 8:
             raise ValueError('width must be divisible by 8')
+        if self.use_stn and width != self.stn_width:
+            raise ValueError('export width must match stn_width')
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
         was_training = self.training
@@ -174,6 +237,8 @@ class Reader(nn.Module):
         return path
 
     def encode(self, x):
+        if self.stn is not None:
+            x = self.stn(x)
         c = self.c
         stem = F.relu(c[0](x))
         pad = (0,1,0,1)

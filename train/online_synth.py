@@ -603,12 +603,14 @@ def _compose_captcha_layers(
         scale_x_range: tuple[float, float],
         per_char_colors: list[np.ndarray] | None = None,
         vertical_jitter: tuple[float, float] = (-0.11, 0.11),
-        stagger_y: bool = False):
+        stagger_y: bool = False,
+        size_range: tuple[int, int] = (22, 40),
+        min_stride: float = 0.58):
     use_color = per_char_colors is not None
     if use_color and len(per_char_colors) != len(text):
         raise ValueError('per_char_colors length must match text length')
     font_spec = rng.choice(fonts)
-    size = rng.randint(22, 40)
+    size = rng.randint(*size_range)
     font = _font_at(font_spec, size)
     tracking = rng.uniform(*tracking_range) * size
 
@@ -678,7 +680,7 @@ def _compose_captcha_layers(
                     premult_region[stronger] = color[None, :] * patch[stronger][:, None]
             canvas[y0:y1, x0:x1] = np.maximum(region, patch)
         pair_tracking = pair_trackings[idx] if idx < len(pair_trackings) else 0.0
-        cursor += max(advance * 0.58, advance * scale + pair_tracking)
+        cursor += max(advance * min_stride, advance * scale + pair_tracking)
 
     if global_shear_prob > 0.0 and rng.random() < global_shear_prob:
         shear = rng.uniform(*global_shear_range)

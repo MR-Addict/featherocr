@@ -7,6 +7,41 @@ import string
 import struct
 
 
+def _memory_elements(params):
+    w, h = int(params.get('0', '0')), int(params.get('1', '0'))
+    d, c = int(params.get('11', '0')), int(params.get('2', '0'))
+    if d:
+        return w * h * d * c
+    if c:
+        return w * h * c
+    if h:
+        return w * h
+    if w:
+        return w
+    return 1
+
+
+def _fp32_matmul_as_gemm(fields):
+    """Turn the STN grid MatMul into a fp32-output Gemm.
+
+    NCNN stores MatMul outputs at BF16 precision when bf16 storage is enabled;
+    a one-ULP grid-coordinate difference between ARM64 and x86 can shift
+    bilinear GridSample interpolation by a pixel fraction.  Gemm's
+    output_elemtype=1 keeps grid coordinates in fp32 and is bit-identical
+    across the ARM64 and AMD64 targets.
+    """
+    if len(fields) < 5 or int(fields[2]) != 2 or int(fields[3]) != 1:
+        return None
+    nb, nt = int(fields[2]), int(fields[3])
+    bottoms = fields[4:4 + nb]
+    tops = fields[4 + nb:4 + nb + nt]
+    params = dict(s.split('=', 1) for s in fields[4 + nb + nt:] if '=' in s)
+    trans_b = params.get('0', '0')
+    return (f"Gemm {fields[1]} 2 1 {bottoms[0]} {bottoms[1]} {tops[0]} "
+            f"0=1 1=1 2=0 3={trans_b} 4=0 5=0 6=0 7=0 8=0 9=0 "
+            f"10=-1 11=0 12=0 13=1 14=0")
+
+
 def convert(graph, data, arm):
     lines = graph.splitlines()
     if lines[-1].split()[0] != 'Softmax':
@@ -24,39 +59,58 @@ def convert(graph, data, arm):
         layer = fields[0]
         if layer == 'GELU':
             lines[i] = line.replace('GELU', 'LookupGelu', 1)
-        if layer in ('MultiHeadAttention', 'Gemm', 'LayerNorm', 'InnerProduct'):
+        if layer in ('MultiHeadAttention', 'LayerNorm'):
             break
-        if layer not in ('Convolution', 'ConvolutionDepthWise'):
+        if layer == 'MatMul':
+            rewritten = _fp32_matmul_as_gemm(fields)
+            if rewritten is not None:
+                lines[i] = rewritten
             continue
-        params = dict(s.split('=') for s in fields[4+int(fields[2])+int(fields[3]):])
-        channels, count = int(params['0']), int(params['6'])
-        if struct.unpack_from('<I', data, offset)[0] != 0:
-            raise ValueError('expected FP32 convolution weights')
-        end = offset + 4 + count*4
-        if (layer == 'Convolution' and channels in (96,192,384,768) and params['1'] == '1'
-                and params.get('11','1') == '1' and '9' not in params):
-            # Keep identical rounded weights on x86, where NCNN handles layout.
-            weights = memoryview(data)[offset+4:end].cast('I')
-            if arm:
-                stride = count // channels
-                for start in range(0, count, 8*stride):
-                    for k in range(start, start+stride):
-                        result.extend(struct.pack('<8H', *((w+32768)>>16 for w in weights[k:k+8*stride:stride])))
+        if layer in ('Convolution', 'ConvolutionDepthWise'):
+            params = dict(s.split('=') for s in fields[4+int(fields[2])+int(fields[3]):])
+            channels, count = int(params['0']), int(params['6'])
+            if struct.unpack_from('<I', data, offset)[0] != 0:
+                raise ValueError('expected FP32 convolution weights')
+            end = offset + 4 + count*4
+            if (layer == 'Convolution' and channels in (96,192,384,768) and params['1'] == '1'
+                    and params.get('11','1') == '1' and '9' not in params):
+                # Keep identical rounded weights on x86, where NCNN handles layout.
+                weights = memoryview(data)[offset+4:end].cast('I')
+                if arm:
+                    stride = count // channels
+                    for start in range(0, count, 8*stride):
+                        for k in range(start, start+stride):
+                            result.extend(struct.pack('<8H', *((w+32768)>>16 for w in weights[k:k+8*stride:stride])))
+                else:
+                    # NCNN native BF16 tag: same rounded values, half the bytes.
+                    result.extend(struct.pack('<I', 0x01348B83))
+                    for w in weights:
+                        result.extend(struct.pack('<H', ((w+32768) >> 16) & 0xffff))
+                    if count % 2:
+                        result.extend(bytes(2))
+                if arm:
+                    lines[i] = line.replace('Convolution', 'Packed', 1)
             else:
-                # NCNN native BF16 tag: same rounded values, half the bytes.
-                result.extend(struct.pack('<I', 0x01348B83))
-                for w in weights:
-                    result.extend(struct.pack('<H', ((w+32768) >> 16) & 0xffff))
-                if count % 2:
-                    result.extend(bytes(2))
-            if arm:
-                lines[i] = line.replace('Convolution', 'Packed', 1)
-        else:
+                result.extend(data[offset:end])
+            offset = end
+            if params.get('5') == '1':
+                result.extend(data[offset:offset+4*channels])
+                offset += 4*channels
+        elif layer == 'InnerProduct':
+            params = dict(s.split('=') for s in fields[4+int(fields[2])+int(fields[3]):])
+            channels, count = int(params['0']), int(params['2'])
+            if struct.unpack_from('<I', data, offset)[0] != 0:
+                raise ValueError('expected FP32 inner-product weights')
+            end = offset + 4 + count*4 + (4*channels if params.get('1') == '1' else 0)
             result.extend(data[offset:end])
-        offset = end
-        if params.get('5') == '1':
-            result.extend(data[offset:offset+4*channels])
-            offset += 4*channels
+            offset = end
+        elif layer == 'MemoryData':
+            params = dict(s.split('=') for s in fields[4+int(fields[2])+int(fields[3]):])
+            count = _memory_elements(params)
+            load_type = int(params.get('21', '1'))
+            end = offset + count*4 + (4 if load_type == 0 else 0)
+            result.extend(data[offset:end])
+            offset = end
     result.extend(data[offset:])
     return '\n'.join(lines)+'\n', result
 

@@ -49,7 +49,8 @@ if args.amd64:
 options.append('-DNCNN_BF16=ON')
 keep = ('gelu reduction binaryop concat convolutiondepthwise gemm hardsigmoid hardswish layernorm '
         'multiheadattention permute softmax squeeze swish matmul sigmoid input convolution '
-        'pooling relu padding packing flatten innerproduct reshape split cast crop').split()
+        'pooling relu padding packing flatten innerproduct reshape split slice cast crop '
+        'gridsample memorydata tanh').split()
 for layer in re.findall(r'^ncnn_add_layer\((\w+)', (source / 'src/CMakeLists.txt').read_text(), re.M):
     options.append(f'-DWITH_LAYER_{layer.lower()}={"ON" if layer.lower() in keep else "OFF"}')
 build.mkdir(exist_ok=True)
