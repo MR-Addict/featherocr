@@ -35,7 +35,7 @@ class EmbedTests(unittest.TestCase):
             path = Path(folder)
             alphabet = string.digits+string.ascii_letters
             config = dict(version='test',decoder='visual',alphabet=alphabet,
-                          input_width=224,input_height=48,threshold=.9)
+                          input_width=224,input_height=64,threshold=.9)
             (path/'featherocr.param').write_text('7767517\n2 2\nInput in0 0 1 in0\nSoftmax last 1 1 in0 out0\n')
             (path/'featherocr.bin').write_bytes(b'')
             (path/'config.json').write_text(json.dumps(config))
@@ -43,7 +43,7 @@ class EmbedTests(unittest.TestCase):
             header = (path/'weights.h').read_text()
             self.assertIn('#define FEATHER_VISUAL_V07 1', header)
             self.assertIn('input_width = 224', header)
-            self.assertIn('input_height = 48', header)
+            self.assertIn('input_height = 64', header)
             self.assertIn('input_stretch = 1.0;', header)
             self.assertIn(f'alphabet[] = "{alphabet}"', header)
             for symbol in ['gelu_table[]','graph[]','weights[]']:
@@ -51,7 +51,7 @@ class EmbedTests(unittest.TestCase):
             self.assertNotIn('FEATHER_SECOND_VIEW', header)
             self.assertNotIn('vocabulary', header)
             self.assertIn('threshold', (path/'threshold.h').read_text())
-            for bad in [dict(config,input_width=192), dict(config,input_height=64),
+            for bad in [dict(config,input_width=192), dict(config,input_height=48),
                         dict(config,threshold=0), dict(config,threshold=1),
                         dict(config,threshold=float('nan')), dict(config,alphabet='012'),
                         dict(config,threshold='0.9'),
@@ -67,12 +67,12 @@ class EmbedTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     generate(path,path,True,'test')
 
-    def test_visual_v07_h32_stretch_embed(self):
+    def test_visual_v07_h64_stretch_embed(self):
         with tempfile.TemporaryDirectory(dir='out') as folder:
             path = Path(folder)
             alphabet = string.digits+string.ascii_letters
             config = dict(version='test',decoder='visual',alphabet=alphabet,
-                          input_width=224,input_height=32,threshold=.9,stretch=1.5)
+                          input_width=224,input_height=64,threshold=.9,stretch=1.5)
             (path/'featherocr.param').write_text('7767517\n2 2\nInput in0 0 1 in0\nSoftmax last 1 1 in0 out0\n')
             (path/'featherocr.bin').write_bytes(b'')
             (path/'config.json').write_text(json.dumps(config))
@@ -80,7 +80,7 @@ class EmbedTests(unittest.TestCase):
             header = (path/'weights.h').read_text()
             self.assertIn('#define FEATHER_VISUAL_V07 1', header)
             self.assertIn('input_width = 224', header)
-            self.assertIn('input_height = 32', header)
+            self.assertIn('input_height = 64', header)
             self.assertIn('input_stretch = 1.5;', header)
             self.assertIn(f'alphabet[] = "{alphabet}"', header)
 

@@ -134,7 +134,7 @@ def generate(source, dest, arm, version):
         if (config.get('version') != version
                 or config.get('alphabet') != string.digits+string.ascii_letters
                 or config.get('input_width') != 224
-                or config.get('input_height') not in (32, 48)
+                or config.get('input_height') != 64
                 or (type(threshold) not in (int, float) or not math.isfinite(threshold)
                     or not 0 < threshold < 1)
                 or (type(stretch) not in (int, float) or not math.isfinite(stretch)

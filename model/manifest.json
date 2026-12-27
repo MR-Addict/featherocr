@@ -1,11 +1,11 @@
 {
-  "version": "0.13.0",
-  "url": "https://github.com/MR-Addict/featherocr/releases/download/v0.13.0/featherocr-model.tar.gz",
-  "sha256": "7cfb6e9a743d7d0931d69c106d4bc5b8abbb77a25c268c9a86acf8706acc4262",
+  "version": "0.14.0",
+  "url": "https://github.com/MR-Addict/featherocr/releases/download/v0.14.0/featherocr-model.tar.gz",
+  "sha256": "7c61f16c921a27031f1c61ef939514908574fca3bdc0a0b7e3d1dca71945fa3e",
   "files": {
-    "config.json": "37e0a0e006cdedf6e871a5bcdfaedbbd4b31b6f140e72d2f4676d3c46514e873",
-    "featherocr.bin": "5d11880d22a34d7010a515e6bcbf0ab0f1a79aac70ede455fbd04e70be3a649d",
-    "featherocr.onnx": "c36406636a5d3be8a46e2a5400c26c11438a1692af08c50ba2968df5a52d3570",
-    "featherocr.param": "db3b090c8aa17f7019d1bc431024cf6089981ec210c6cdf5d1b57efa9a9b88f2"
+    "config.json": "e014ce85f9ace7df7184f52f8a54dd6743f9ed4d1d28e46b559ee1bd44ede350",
+    "featherocr.bin": "2875780efce7787072ae41b20b9f95882d60e29f4d2f6be16a570ec0ec60cbc0",
+    "featherocr.onnx": "33ab66f032576a2a28cc1a4b71378e47f1e47712bb4c133c970b9bbb077575a2",
+    "featherocr.param": "c3901fde93c8894d06d72e04876db893ec434936e87cdb2edf51724978be0eca"
   }
 }
