@@ -18,7 +18,7 @@ const STATUS_LABEL: Record<OcrResult['status'], string> = {
 
 function BrandMark() {
   return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
       <path
         d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"
         stroke="currentColor"
@@ -42,7 +42,7 @@ function UploadIcon() {
       <path
         d="M12 16V5M7.5 9.5L12 5l4.5 4.5M5 16v1.5A2.5 2.5 0 0 0 7.5 20h9a2.5 2.5 0 0 0 2.5-2.5V16"
         stroke="currentColor"
-        strokeWidth="1.9"
+        strokeWidth="1.8"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
@@ -52,7 +52,7 @@ function UploadIcon() {
 
 function CopyIcon() {
   return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
       <rect x="9" y="9" width="11" height="11" rx="2" stroke="currentColor" strokeWidth="1.8" />
       <path
         d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"
@@ -66,7 +66,7 @@ function CopyIcon() {
 
 function CheckIcon() {
   return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
       <path
         d="M5 13l4 4L19 7"
         stroke="currentColor"
@@ -173,12 +173,12 @@ export function App() {
       setError(null);
       try {
         const res = await fetch(sample.url);
-        if (!res.ok) throw new Error(`示例图片加载失败 (HTTP ${res.status})`);
+        if (!res.ok) throw new Error(`示例加载失败 (${res.status})`);
         const blob = await res.blob();
         const typed = blob.type ? blob : new Blob([blob], { type: 'image/png' });
         await runOnBlob(typed, sample.title, sample.url, false, sample.id);
       } catch (err) {
-        setError(err instanceof Error ? err.message : '示例图片加载失败。');
+        setError(err instanceof Error ? err.message : '示例加载失败。');
       }
     },
     [engineState, runOnBlob]
@@ -232,26 +232,27 @@ export function App() {
           <div className="logo">
             <BrandMark />
           </div>
-          <div>
-            <h1>FeatherOCR</h1>
-            <p className="subtitle">浏览器本地单行识别 · 图片不会上传</p>
-          </div>
+          <h1>FeatherOCR</h1>
+          {engineState.kind === 'ready' && (
+            <span className="version-tag">v{engineState.engine.config.version}</span>
+          )}
         </div>
+
         <nav className="header-nav">
           {engineState.kind === 'loading' && (
-            <span className="engine-pill loading">
+            <span className="status-pill loading">
               <span className="spinner" aria-hidden="true" />
               加载中
             </span>
           )}
           {engineState.kind === 'ready' && (
-            <span className="engine-pill ready">
+            <span className="status-pill ready">
               <span className="dot" aria-hidden="true" />
-              本地就绪 · v{engineState.engine.config.version}
+              本地就绪
             </span>
           )}
           {engineState.kind === 'error' && (
-            <span className="engine-pill error">加载失败</span>
+            <span className="status-pill error">加载失败</span>
           )}
           <a
             className="text-link"
@@ -261,35 +262,8 @@ export function App() {
           >
             GitHub
           </a>
-          <a
-            className="text-link"
-            href="https://github.com/MR-Addict/featherocr/releases"
-            target="_blank"
-            rel="noreferrer"
-          >
-            Releases
-          </a>
         </nav>
       </header>
-
-      <section className="capability-strip" aria-label="模型能力概览">
-        <div className="capability-item">
-          <strong>本地离线</strong>
-          <span>模型与推理均在浏览器内完成</span>
-        </div>
-        <div className="capability-item">
-          <strong>62 字符集</strong>
-          <span>0–9、A–Z、a–z，区分大小写</span>
-        </div>
-        <div className="capability-item">
-          <strong>224×48 单视图</strong>
-          <span>纯视觉 CTC，不依赖内置词表</span>
-        </div>
-        <div className="capability-item">
-          <strong>校准拒识</strong>
-          <span>低置信结果输出为空，降低误报</span>
-        </div>
-      </section>
 
       <main className="main">
         {engineState.kind === 'error' && (
@@ -320,7 +294,7 @@ export function App() {
                 fileInputRef.current?.click();
               }
             }}
-            aria-label="上传、拖拽或粘贴单行文字图片"
+            aria-label="上传、拖拽或粘贴图片"
           >
             <input
               ref={fileInputRef}
@@ -337,18 +311,18 @@ export function App() {
             {previewUrl ? (
               <div className="preview-stage">
                 <img src={previewUrl} alt={activeLabel || '待识别图片'} />
-                <div className="preview-caption">
-                  <span>{activeLabel}</span>
-                  <span className="replace-hint">· 点击或拖拽替换</span>
-                </div>
+                <span className="preview-caption">
+                  {activeLabel}
+                  <span className="replace-hint"> · 点击替换</span>
+                </span>
               </div>
             ) : (
               <div className="dropzone-empty">
                 <div className="dropzone-icon" aria-hidden="true">
                   <UploadIcon />
                 </div>
-                <p className="dropzone-title">点击上传、拖拽或粘贴图片</p>
-                <p className="dropzone-hint">PNG / JPEG · ≤ 1 MiB · 单行英文或数字</p>
+                <p className="dropzone-title">拖入、粘贴或点击上传图片</p>
+                <p className="dropzone-hint">单行英文或数字 · PNG / JPEG · 图片不上传</p>
               </div>
             )}
           </div>
@@ -361,7 +335,7 @@ export function App() {
                   {isRunning && <span className="spinner inline-spinner" aria-hidden="true" />}
                 </span>
                 {result && (
-                  <span className={`status-badge status-${result.status}`}>
+                  <span className={`result-badge status-${result.status}`}>
                     {STATUS_LABEL[result.status]}
                   </span>
                 )}
@@ -371,21 +345,7 @@ export function App() {
 
               {!result && isRunning && (
                 <div className="result-body is-running">
-                  <div className="output-area">
-                    <div className="output-reject">
-                      <p>正在本地识别…</p>
-                    </div>
-                  </div>
-                  <div className="score-block">
-                    <div className="score-head">
-                      <span>置信度</span>
-                      <strong>—</strong>
-                    </div>
-                    <div className="score-track" />
-                  </div>
-                  <div className="meta-row">
-                    <span>—</span>
-                  </div>
+                  <p className="output-muted">识别中…</p>
                 </div>
               )}
 
@@ -400,7 +360,7 @@ export function App() {
                         <code className="output-text">{result.text}</code>
                         <button
                           type="button"
-                          className={`icon-copy-btn ${copied ? 'copied' : ''}`}
+                          className={`copy-btn ${copied ? 'copied' : ''}`}
                           onClick={() => void onCopy()}
                           aria-label={copied ? '已复制' : '复制结果'}
                           title={copied ? '已复制' : '复制结果'}
@@ -410,7 +370,9 @@ export function App() {
                       </div>
                     ) : result.status === 'low_confidence' ? (
                       <div className="output-reject">
-                        <p>分数低于阈值 {result.threshold.toFixed(3)}，已拒识为空。</p>
+                        <p className="output-muted">
+                          低于阈值 {result.threshold.toFixed(3)}，已拒识
+                        </p>
                         <button
                           type="button"
                           className="candidate-toggle"
@@ -419,29 +381,23 @@ export function App() {
                           {showCandidate ? '隐藏候选' : '查看候选'}
                         </button>
                         {showCandidate && (
-                          <div className="candidate-box">
-                            <code>{result.candidate}</code>
-                          </div>
+                          <code className="candidate-code">{result.candidate}</code>
                         )}
                       </div>
                     ) : (
-                      <div className="output-reject">
-                        <p>未识别到有效文字。</p>
-                      </div>
+                      <p className="output-muted">未识别到文字</p>
                     )}
                   </div>
 
                   <div className="score-block">
                     <div className="score-head">
-                      <span>
-                        置信度 <em className="score-note">仅用于拒识</em>
-                      </span>
-                      <strong>{result.score.toFixed(4)}</strong>
+                      <span>置信度</span>
+                      <strong>
+                        {result.score.toFixed(3)}
+                        <span className="score-sep"> / {result.threshold.toFixed(3)}</span>
+                      </strong>
                     </div>
-                    <div
-                      className="score-track"
-                      title={`拒识阈值 ${result.threshold.toFixed(3)}`}
-                    >
+                    <div className="score-track">
                       <div
                         className={`score-fill status-${result.status}`}
                         style={{ width: `${Math.min(100, Math.max(0, scorePct))}%` }}
@@ -451,34 +407,20 @@ export function App() {
                         style={{ left: `${Math.min(100, Math.max(0, thresholdPct))}%` }}
                       />
                     </div>
-                    <div className="score-scale">
-                      <span>0</span>
-                      <span>拒识阈值 {result.threshold.toFixed(3)}</span>
-                      <span>1.0</span>
-                    </div>
                   </div>
 
                   <div className="meta-row">
                     <span>{result.elapsedMs.toFixed(1)} ms</span>
-                    <span className="sep">·</span>
                     <span>
                       {result.sourceWidth}×{result.sourceHeight} →{' '}
                       {result.resizedWidth > 0 ? `${result.resizedWidth}×${result.inputHeight}` : '跳过'}
                     </span>
+                    {activeSample && verdict && (
+                      <span className={`verdict ${verdict.state}`}>
+                        {verdict.state === 'match' ? verdict.label : `预期 ${activeSample.expectedHint}`}
+                      </span>
+                    )}
                   </div>
-
-                  {activeSample && verdict && (
-                    <div className={`expectation ${verdict.state}`}>
-                      <span className="expectation-badge">{verdict.label}</span>
-                      <div className="expectation-body">
-                        <span>
-                          预期 <code>{activeSample.expectedHint}</code> ·{' '}
-                          <span className="expectation-feature">{activeSample.feature}</span>
-                        </span>
-                        <span className="expectation-source">来源：{activeSample.sourceNote}</span>
-                      </div>
-                    </div>
-                  )}
                 </div>
               )}
             </div>
@@ -486,33 +428,11 @@ export function App() {
         </section>
 
         <SampleGallery activeSampleId={activeSampleId} disabled={!isReady} onSelect={handleSample} />
-
-        <section className="boundary-card" aria-label="适用边界">
-          <div className="boundary-head">
-            <h2>适用边界</h2>
-            <span>了解能力范围，获得更稳定的结果</span>
-          </div>
-          <dl className="boundary-grid">
-            <div className="boundary-item">
-              <dt>输入</dt>
-              <dd>水平单行图片，建议清晰的 2–12 位英文或数字短串，不自动定位文字或分析版面。</dd>
-            </div>
-            <div className="boundary-item">
-              <dt>字符</dt>
-              <dd>支持 0–9、A–Z、a–z，区分大小写并保留前导零；小数点、负号与分隔符可能丢失。</dd>
-            </div>
-            <div className="boundary-item">
-              <dt>结果</dt>
-              <dd>score 仅用于拒识，不代表正确概率；0/O/o、1/I/l 易混淆，关键业务请人工复核。</dd>
-            </div>
-          </dl>
-        </section>
       </main>
 
       <footer className="footer">
-        <p>
-          全部推理在浏览器本地完成，图片不会上传 · ONNX Runtime Web 单线程 WASM
-        </p>
+        <p>本地离线推理 · 0–9 A–Z a–z 区分大小写 · ONNX Runtime Web</p>
+        <p className="footer-note">置信度仅用于拒识，关键场景请人工复核</p>
       </footer>
     </div>
   );
