@@ -1498,6 +1498,20 @@ Filtered, deduplicated and converted to grayscale; images not included.
 - **chakibmed/bp-monitor-seven-segment**（revision `c7ff0c48ca664eef2c5a8161b56a7be8fb7b8e59`）— MIT License
 - **MiXaiLL76/IIIT5K_OCR**（revision `d0a25a5bd51d121ae00ac59bfbabdc15381bd9f5`）— MIT License
 
+## v0.13.0 公开验证码训练数据补充
+
+以下三个公开验证码数据集仅用于模型训练（图片及标签未随可执行文件或模型包分发）：
+
+| 数据集 | 固定 revision | 许可证 | 许可原文/链接 | 使用范围 |
+|---|---|---|---|---|
+| `NathMen12/Text-Captchat-100k` | `4cea28a58878ce841ed269ce28752b1f4191631d` | MIT | https://huggingface.co/datasets/NathMen12/Text-Captchat-100k/blob/4cea28a58878ce841ed269ce28752b1f4191631d/README.md | 训练来源；全部 100,000 张，按来源内 SHA-256 去重后切出 1,000 张 `dev` 监控 |
+| `project-sloth/captcha-images` | `eeaf2b6ec9086645f270f7e2aaa9ea90730683de` | WTFPL | https://huggingface.co/datasets/project-sloth/captcha-images/blob/eeaf2b6ec9086645f270f7e2aaa9ea90730683de/LICENSE | 训练来源；`train` + `validation`，未使用 `test` |
+| `szili2011/captcha-ocr-dataset` | `1367fd8d544f0d51dcec9c75497329fc7e53be12` | Apache-2.0 | https://huggingface.co/datasets/szili2011/captcha-ocr-dataset/blob/1367fd8d544f0d51dcec9c75497329fc7e53be12/README.md | 训练来源；仅通过 HTTP Range 读取 `samples.zip` 前 50,000 张及对应 `dataset.csv`，未全量下载 |
+
+仅用于评测、校准或盲测、不参与训练的数据集：`Hansda/captcha-dataset`（Apache-2.0，冻结盲测，12,000 张）与 `MianXu/Captcha_image`（Apache-2.0，`val/` 仅用于评估/校准：400 张 `captcha_ext_eval` 与 600 张 `ext_cal`）。二者不是训练依赖，图片及标签同样未随程序分发。
+
+许可说明：`project-sloth/captcha-images` 仓库根目录提供独立 `LICENSE`（WTFPL）；其余仓库仅在 `README.md` frontmatter 声明许可证，文件树中未见独立 LICENSE 文件。分发衍生内容时请保留对应许可证要求的版权与许可声明。
+
 ## Web 示例图片
 
 网页静态资源中包含的示例裁剪图来自 `7SEG_OCR`（MIT）、`IIIT5K_OCR`（MIT）、`UFPR-AMR` 机械仪表数据与 `ICDAR 2015` 场景数据；验证码示例由项目评估脚本基于 SIL OFL 1.1 训练字体合成，模糊示例由现有示例图处理生成。字体文件不随网页分发。
