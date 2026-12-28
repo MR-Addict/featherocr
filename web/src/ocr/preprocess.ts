@@ -215,6 +215,132 @@ export function isSolidColorRgb(rgb: Uint8Array, pixelCount: number): boolean {
   return true;
 }
 
+export interface LongLineSegment {
+  x0: number;
+  x1: number;
+}
+
+function computeLuma(rgb: Uint8Array, width: number, height: number): Float64Array {
+  const luma = new Float64Array(width * height);
+  for (let y = 0; y < height; y++) {
+    const row = y * width * 3;
+    for (let x = 0; x < width; x++) {
+      const p = row + x * 3;
+      luma[y * width + x] = 0.299 * rgb[p] + 0.587 * rgb[p + 1] + 0.114 * rgb[p + 2];
+    }
+  }
+  return luma;
+}
+
+/** Matches src/reader.cpp::uniform_crop (all pixels in [x0, x1) share the first pixel's color). */
+export function uniformCrop(
+  rgb: Uint8Array,
+  width: number,
+  height: number,
+  x0: number,
+  x1: number
+): boolean {
+  const first = x0 * 3;
+  const r0 = rgb[first];
+  const g0 = rgb[first + 1];
+  const b0 = rgb[first + 2];
+  for (let y = 0; y < height; y++) {
+    const row = y * width * 3;
+    for (let x = x0; x < x1; x++) {
+      const p = row + x * 3;
+      if (rgb[p] !== r0 || rgb[p + 1] !== g0 || rgb[p + 2] !== b0) return false;
+    }
+  }
+  return true;
+}
+
+/** Median column baseline luma, matching background_luma in src/reader.cpp::split_long_line. */
+export function backgroundLuma(rgb: Uint8Array, width: number, height: number): number {
+  const luma = computeLuma(rgb, width, height);
+  const sorted = luma.slice().sort();
+  return sorted[Math.floor(sorted.length / 2)];
+}
+
+/**
+ * Matches src/reader.cpp::split_long_line exactly:
+ * - Column energy is the sum of absolute deviations from median background luma.
+ * - 5-column smoothing window (x-2 .. x+2).
+ * - Cut at the midpoint of the low-energy valley around the minimum in
+ *   [start + maxChunkW/2, start + maxChunkW], expanding while <= best + 25% of range.
+ */
+export function splitLongLine(
+  rgb: Uint8Array,
+  width: number,
+  height: number,
+  maxChunkW: number
+): LongLineSegment[] {
+  const luma = computeLuma(rgb, width, height);
+  const sorted = luma.slice().sort();
+  const background = sorted[Math.floor(sorted.length / 2)];
+
+  const energy = new Float64Array(width);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      energy[x] += Math.abs(luma[y * width + x] - background);
+    }
+  }
+  const smoothed = new Float64Array(width);
+  for (let x = 0; x < width; x++) {
+    const lo = Math.max(0, x - 2);
+    const hi = Math.min(width, x + 3);
+    let sum = 0;
+    for (let i = lo; i < hi; i++) sum += energy[i];
+    smoothed[x] = sum / (hi - lo);
+  }
+
+  const chunks: LongLineSegment[] = [];
+  let start = 0;
+  while (start < width) {
+    if (width - start <= maxChunkW) {
+      chunks.push({ x0: start, x1: width });
+      break;
+    }
+    const lo = start + Math.trunc(maxChunkW / 2);
+    const hi = start + maxChunkW;
+    let best = lo;
+    let bestValue = smoothed[lo];
+    let maxValue = bestValue;
+    for (let x = lo + 1; x <= hi; x++) {
+      if (smoothed[x] < bestValue) {
+        bestValue = smoothed[x];
+        best = x;
+      }
+      if (smoothed[x] > maxValue) maxValue = smoothed[x];
+    }
+    const limit = bestValue + 0.25 * (maxValue - bestValue);
+    let left = best;
+    let right = best;
+    while (left > lo && smoothed[left - 1] <= limit) left--;
+    while (right < hi && smoothed[right + 1] <= limit) right++;
+    const cut = clamp(Math.trunc((left + right) / 2), lo, hi);
+    chunks.push({ x0: start, x1: cut });
+    start = cut;
+  }
+  return chunks;
+}
+
+/** Horizontally slices columns [x0, x1) into a contiguous RGB buffer for resizeLineToTensor. */
+export function cropRgbColumns(
+  rgb: Uint8Array,
+  width: number,
+  height: number,
+  x0: number,
+  x1: number
+): Uint8Array {
+  const chunkWidth = x1 - x0;
+  const out = new Uint8Array(chunkWidth * height * 3);
+  for (let y = 0; y < height; y++) {
+    const src = (y * width + x0) * 3;
+    out.set(rgb.subarray(src, src + chunkWidth * 3), y * chunkWidth * 3);
+  }
+  return out;
+}
+
 export function rgbaToRgb(rgba: Uint8ClampedArray | Uint8Array): Uint8Array {
   const pixelCount = rgba.length / 4;
   const rgb = new Uint8Array(pixelCount * 3);

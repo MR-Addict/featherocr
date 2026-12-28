@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  backgroundLuma,
+  cropRgbColumns,
   downsampleBox2x,
   MAX_DIMENSION,
   MAX_FILE_BYTES,
@@ -8,7 +10,9 @@ import {
   resizeLineToTensor,
   roundHalfToEven,
   scaledWidth,
+  splitLongLine,
   trimUniformMargins,
+  uniformCrop,
   validateImageMeta,
 } from '../ocr/preprocess.ts';
 
@@ -188,4 +192,130 @@ test('downsampleBox2x does not shrink when height is within target range', () =>
   assert.equal(result.rgb, rgb);
   assert.equal(result.width, 40);
   assert.equal(result.height, 64);
+});
+
+function makeGrayImage(width: number, height: number, background: number): Uint8Array {
+  const rgb = new Uint8Array(width * height * 3).fill(background);
+  return rgb;
+}
+
+function paintGrayRect(
+  rgb: Uint8Array,
+  width: number,
+  x0: number,
+  x1: number,
+  value: number
+): void {
+  for (let y = 0; y < rgb.length / (width * 3); y++) {
+    for (let x = x0; x < x1; x++) {
+      const offset = (y * width + x) * 3;
+      rgb[offset] = value;
+      rgb[offset + 1] = value;
+      rgb[offset + 2] = value;
+    }
+  }
+}
+
+test('uniformCrop detects uniform column regions across all rows', () => {
+  const width = 8;
+  const height = 4;
+  const rgb = makeGrayImage(width, height, 255);
+  assert.equal(uniformCrop(rgb, width, height, 0, 4), true);
+
+  // A single differing pixel on a later row makes the crop non-uniform.
+  const mid = (2 * width + 3) * 3;
+  rgb[mid] = 0;
+  assert.equal(uniformCrop(rgb, width, height, 0, 4), false);
+  assert.equal(uniformCrop(rgb, width, height, 4, 8), true);
+});
+
+test('backgroundLuma uses median luma for light and dark backgrounds', () => {
+  const light = makeGrayImage(4, 1, 255);
+  paintGrayRect(light, 4, 0, 2, 0);
+  assert.equal(backgroundLuma(light, 4, 1), 255);
+
+  const dark = makeGrayImage(5, 1, 0);
+  paintGrayRect(dark, 5, 0, 1, 255);
+  assert.equal(backgroundLuma(dark, 5, 1), 0);
+});
+
+test('splitLongLine cuts ultra-wide lines at low-energy valleys for both polarities', () => {
+  const width = 200;
+  const height = 8;
+  const rects: Array<[number, number]> = [
+    [10, 30],
+    [60, 80],
+    [110, 130],
+    [160, 180],
+  ];
+
+  const light = makeGrayImage(width, height, 255);
+  const dark = makeGrayImage(width, height, 0);
+  for (const [x0, x1] of rects) {
+    paintGrayRect(light, width, x0, x1, 0);
+    paintGrayRect(dark, width, x0, x1, 255);
+  }
+
+  const expected = [
+    { x0: 0, x1: 54 },
+    { x0: 54, x1: 106 },
+    { x0: 106, x1: 200 },
+  ];
+  const lightChunks = splitLongLine(light, width, height, 100);
+  assert.deepEqual(lightChunks, expected);
+  assert.deepEqual(splitLongLine(dark, width, height, 100), expected);
+  // Cuts land inside white-space gaps and stay contiguous within image bounds.
+  for (const chunk of lightChunks) {
+    assert.ok(chunk.x1 > chunk.x0);
+    assert.ok(chunk.x1 - chunk.x0 <= 100);
+  }
+  assert.ok(lightChunks[1].x0 > 30 && lightChunks[1].x0 < 60);
+  assert.ok(lightChunks[2].x0 > 80 && lightChunks[2].x0 < 110);
+});
+
+test('splitLongLine skips splitting when the line fits maxChunkW', () => {
+  const width = 100;
+  const height = 4;
+  const rgb = makeGrayImage(width, height, 255);
+  paintGrayRect(rgb, width, 40, 60, 0);
+  assert.deepEqual(splitLongLine(rgb, width, height, 100), [{ x0: 0, x1: 100 }]);
+});
+
+test('splitLongLine clamps valley extension and cut to the search window bounds', () => {
+  // Every column has identical energy, so the valley expands to the full
+  // [lo, hi] window and the cut is clamped to its midpoint.
+  const width = 200;
+  const height = 2;
+  const rgb = new Uint8Array(width * height * 3);
+  for (let x = 0; x < width; x++) {
+    const top = x * 3;
+    rgb.fill(0, top, top + 3);
+    rgb.fill(255, width * 3 + top, width * 3 + top + 3);
+  }
+  assert.deepEqual(splitLongLine(rgb, width, height, 100), [
+    { x0: 0, x1: 75 },
+    { x0: 75, x1: 150 },
+    { x0: 150, x1: 200 },
+  ]);
+});
+
+test('cropRgbColumns copies the requested horizontal slice', () => {
+  const width = 3;
+  const height = 2;
+  const rgb = new Uint8Array(width * height * 3);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const offset = (y * width + x) * 3;
+      const value = y * 10 + x;
+      rgb[offset] = value;
+      rgb[offset + 1] = value + 1;
+      rgb[offset + 2] = value + 2;
+    }
+  }
+  const cropped = cropRgbColumns(rgb, width, height, 1, 3);
+  assert.equal(cropped.length, 2 * height * 3);
+  assert.deepEqual(Array.from(cropped.slice(0, 3)), [1, 2, 3]);
+  assert.deepEqual(Array.from(cropped.slice(3, 6)), [2, 3, 4]);
+  assert.deepEqual(Array.from(cropped.slice(6, 9)), [11, 12, 13]);
+  assert.deepEqual(Array.from(cropped.slice(9, 12)), [12, 13, 14]);
 });

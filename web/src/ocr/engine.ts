@@ -1,6 +1,13 @@
 import * as ort from 'onnxruntime-web/wasm';
-import { beamDecodeVisual } from './ctc';
-import { decodeImageFile, resizeLineToTensor } from './preprocess';
+import { beamDecodeVisual, type DecodedReading } from './ctc';
+import {
+  cropRgbColumns,
+  decodeImageFile,
+  resizeLineToTensor,
+  splitLongLine,
+  uniformCrop,
+  type PreprocessedTensor,
+} from './preprocess';
 import type { ModelConfig, OcrResult } from './types';
 
 export interface OcrEngine {
@@ -103,6 +110,28 @@ export function loadOcrEngine(): Promise<OcrEngine> {
     const outputName = session.outputNames[0];
     const stretch = config.stretch ?? 1.0;
 
+    const runTensor = async (tensorData: PreprocessedTensor): Promise<DecodedReading> => {
+      const inputTensor = new ort.Tensor('float32', tensorData.data, [
+        1,
+        3,
+        config.input_height,
+        config.input_width,
+      ]);
+      const outputs = await session.run({ [inputName]: inputTensor });
+      const output = outputs[outputName];
+      const [, steps, classes] = output.dims;
+      if (classes !== config.alphabet.length + 1) {
+        throw new Error(`模型输出维度不匹配: ${classes}`);
+      }
+      return beamDecodeVisual(
+        output.data as Float32Array,
+        steps,
+        config.alphabet,
+        24,
+        'auto'
+      );
+    };
+
     return {
       config,
       async recognizeBlob(blob: Blob): Promise<OcrResult> {
@@ -131,26 +160,61 @@ export function loadOcrEngine(): Promise<OcrEngine> {
           };
         }
 
-        const inputTensor = new ort.Tensor('float32', tensorData.data, [
-          1,
-          3,
-          config.input_height,
-          config.input_width,
-        ]);
-        const outputs = await session.run({ [inputName]: inputTensor });
-        const output = outputs[outputName];
-        const [, steps, classes] = output.dims;
-        if (classes !== config.alphabet.length + 1) {
-          throw new Error(`模型输出维度不匹配: ${classes}`);
-        }
+        let reading = await runTensor(tensorData);
 
-        const reading = beamDecodeVisual(
-          output.data as Float32Array,
-          steps,
-          config.alphabet,
-          24,
-          'auto'
-        );
+        if (reading.text.length === 0 || reading.score < config.threshold) {
+          const ultraWide =
+            decoded.width * config.input_height >
+            decoded.height * config.input_width * 1.25;
+          if (ultraWide) {
+            const maxChunkW = Math.trunc(
+              (config.input_width * decoded.height) / config.input_height
+            );
+            if (maxChunkW > 0) {
+              const chunks = splitLongLine(
+                decoded.rgb,
+                decoded.width,
+                decoded.height,
+                maxChunkW
+              );
+              let text = '';
+              let score = 0;
+              let segments = 0;
+              for (const { x0, x1 } of chunks) {
+                if (
+                  x1 <= x0 ||
+                  uniformCrop(decoded.rgb, decoded.width, decoded.height, x0, x1)
+                ) {
+                  continue;
+                }
+                const cropped = cropRgbColumns(
+                  decoded.rgb,
+                  decoded.width,
+                  decoded.height,
+                  x0,
+                  x1
+                );
+                const partTensor = resizeLineToTensor(
+                  cropped,
+                  x1 - x0,
+                  decoded.height,
+                  config.input_width,
+                  config.input_height,
+                  stretch
+                );
+                if (!partTensor) continue;
+                const part = await runTensor(partTensor);
+                if (part.text.length === 0) continue;
+                text += part.text;
+                score = segments ? Math.min(score, part.score) : part.score;
+                segments++;
+              }
+              if (segments >= 2 && text.length > 0 && score >= config.threshold) {
+                reading = { text, score };
+              }
+            }
+          }
+        }
 
         const elapsedMs = performance.now() - start;
         const reject = reading.text.length === 0 || reading.score < config.threshold;
