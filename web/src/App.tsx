@@ -330,12 +330,6 @@ export function App() {
         </div>
 
         <nav className="header-nav">
-          {engineState.kind === 'loading' && (
-            <span className="status-text">
-              <span className="spinner" aria-hidden="true" />
-              加载中
-            </span>
-          )}
           {engineState.kind === 'error' && (
             <span className="status-text error">加载失败</span>
           )}
@@ -448,8 +442,23 @@ export function App() {
               )
             ) : (
               <div className="dropzone-empty">
-                <p className="dropzone-title">拖入、粘贴或点击选择图片</p>
-                <p className="dropzone-hint">PNG / JPEG / WebP · 浏览器本地离线识别</p>
+                {engineState.kind === 'loading' ? (
+                  <>
+                    <span className="spinner dropzone-spinner" aria-hidden="true" />
+                    <p className="dropzone-title">模型加载中…</p>
+                    <p className="dropzone-hint">首次打开需要下载，后续自动缓存</p>
+                  </>
+                ) : engineState.kind === 'error' ? (
+                  <>
+                    <p className="dropzone-title">模型加载失败</p>
+                    <p className="dropzone-hint">请刷新页面重试</p>
+                  </>
+                ) : (
+                  <>
+                    <p className="dropzone-title">拖入、粘贴或点击选择图片</p>
+                    <p className="dropzone-hint">PNG / JPEG / WebP · 浏览器本地离线识别</p>
+                  </>
+                )}
               </div>
             )}
           </div>

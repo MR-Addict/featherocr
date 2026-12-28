@@ -208,8 +208,15 @@ body {
 }
 
 .dropzone.disabled {
-  opacity: 0.6;
+  opacity: 0.75;
   cursor: wait;
+  pointer-events: none;
+}
+
+.dropzone-spinner {
+  width: 16px;
+  height: 16px;
+  margin-bottom: 4px;
 }
 
 .dropzone-empty {
