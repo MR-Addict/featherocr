@@ -229,8 +229,6 @@ export function rgbaToRgb(rgba: Uint8ClampedArray | Uint8Array): Uint8Array {
 export interface PreprocessedTensor {
   data: Float32Array;
   resizedWidth: number;
-  width: number;
-  height: number;
 }
 
 /**
@@ -321,15 +319,23 @@ export function resizeLineToTensor(
     }
   }
 
-  return { data, resizedWidth: dw, width: inputWidth, height: inputHeight };
+  return { data, resizedWidth: dw };
 }
 
-export async function renderCropPreviewUrl(blob: Blob, crop: CropRect): Promise<string> {
+function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (blob) resolve(blob);
+      else reject(new Error('图像编码失败。'));
+    }, 'image/png');
+  });
+}
+
+export async function cropImageBlob(blob: Blob, crop: CropRect): Promise<Blob> {
   const bitmap = await createImageBitmap(blob, {
     imageOrientation: 'from-image',
     colorSpaceConversion: 'none',
   });
-  let url: string;
   try {
     const { sx, sy, sw, sh } = resolveCropBounds(bitmap.width, bitmap.height, crop);
     const canvas = document.createElement('canvas');
@@ -342,25 +348,37 @@ export async function renderCropPreviewUrl(blob: Blob, crop: CropRect): Promise<
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, sw, sh);
     ctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, sw, sh);
-    url = canvas.toDataURL('image/png');
+    return await canvasToPngBlob(canvas);
   } finally {
     bitmap.close();
   }
-  return url;
+}
+
+export async function trimImageBlob(blob: Blob): Promise<Blob> {
+  const decoded = await decodeImageFile(blob);
+  const trimmed = trimUniformMargins(decoded.rgb, decoded.width, decoded.height);
+  if (!trimmed.trimmed) return blob;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = trimmed.width;
+  canvas.height = trimmed.height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return blob;
+
+  const rgba = new Uint8ClampedArray(trimmed.width * trimmed.height * 4);
+  for (let i = 0, j = 0; i < trimmed.rgb.length; i += 3, j += 4) {
+    rgba[j] = trimmed.rgb[i];
+    rgba[j + 1] = trimmed.rgb[i + 1];
+    rgba[j + 2] = trimmed.rgb[i + 2];
+    rgba[j + 3] = 255;
+  }
+  ctx.putImageData(new ImageData(rgba, trimmed.width, trimmed.height), 0, 0);
+  return await canvasToPngBlob(canvas);
 }
 
 export async function decodeImageFile(
-  file: Blob,
-  crop?: CropRect | null
-): Promise<{
-  rgb: Uint8Array;
-  width: number;
-  height: number;
-  sourceWidth: number;
-  sourceHeight: number;
-  cropped: boolean;
-  byteLength: number;
-}> {
+  file: Blob
+): Promise<{ rgb: Uint8Array; width: number; height: number }> {
   if (!ALLOWED_MIME_TYPES.has(file.type)) {
     throw new Error('仅支持 PNG、JPEG 和 WebP 图片格式。');
   }
@@ -373,25 +391,19 @@ export async function decodeImageFile(
     colorSpaceConversion: 'none',
   });
   try {
-    const sourceWidth = bitmap.width;
-    const sourceHeight = bitmap.height;
-    validateImageMeta(sourceWidth, sourceHeight, file.size);
+    const { width, height } = bitmap;
+    validateImageMeta(width, height, file.size);
 
-    const { sx, sy, sw, sh } =
-      crop != null
-        ? resolveCropBounds(sourceWidth, sourceHeight, crop)
-        : { sx: 0, sy: 0, sw: sourceWidth, sh: sourceHeight };
-
-    let targetW = sw;
-    let targetH = sh;
-    if (sw * sh > MAX_DECODE_PIXELS || Math.max(sw, sh) > 1024) {
+    let targetW = width;
+    let targetH = height;
+    if (width * height > MAX_DECODE_PIXELS || Math.max(width, height) > 1024) {
       const scale = Math.min(
         1,
-        1024 / Math.max(sw, sh),
-        Math.sqrt(MAX_DECODE_PIXELS / (sw * sh))
+        1024 / Math.max(width, height),
+        Math.sqrt(MAX_DECODE_PIXELS / (width * height))
       );
-      targetW = Math.max(1, Math.round(sw * scale));
-      targetH = Math.max(1, Math.round(sh * scale));
+      targetW = Math.max(1, Math.round(width * scale));
+      targetH = Math.max(1, Math.round(height * scale));
     }
 
     const canvas = document.createElement('canvas');
@@ -403,16 +415,12 @@ export async function decodeImageFile(
     }
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, targetW, targetH);
-    ctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, targetW, targetH);
+    ctx.drawImage(bitmap, 0, 0, width, height, 0, 0, targetW, targetH);
     const imageData = ctx.getImageData(0, 0, targetW, targetH);
     return {
       rgb: rgbaToRgb(imageData.data),
       width: targetW,
       height: targetH,
-      sourceWidth,
-      sourceHeight,
-      cropped: crop != null,
-      byteLength: file.size,
     };
   } finally {
     bitmap.close();

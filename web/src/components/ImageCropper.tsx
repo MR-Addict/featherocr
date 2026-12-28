@@ -13,10 +13,10 @@ interface ImageCropperProps {
 
 const DEFAULT_CROP: PercentCrop = {
   unit: '%',
-  x: 5,
-  y: 10,
-  width: 90,
-  height: 80,
+  x: 0,
+  y: 0,
+  width: 100,
+  height: 100,
 };
 
 function toPercentCrop(crop: CropRect | null): PercentCrop {

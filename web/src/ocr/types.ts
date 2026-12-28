@@ -7,7 +7,6 @@ export interface CropRect {
 
 export interface ModelConfig {
   version: string;
-  decoder: string;
   alphabet: string;
   input_width: number;
   input_height: number;
@@ -22,15 +21,11 @@ export interface OcrResult {
   candidate: string;
   status: OcrStatus;
   score: number;
-  threshold: number;
   elapsedMs: number;
   sourceWidth: number;
   sourceHeight: number;
   resizedWidth: number;
-  inputWidth: number;
   inputHeight: number;
-  trimmed?: boolean;
-  cropped?: boolean;
 }
 
 export type SampleScenarioId = 'meters' | 'labels' | 'scenes' | 'captcha' | 'reject';

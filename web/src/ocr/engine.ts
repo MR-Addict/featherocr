@@ -1,14 +1,14 @@
 import * as ort from 'onnxruntime-web/wasm';
 import { beamDecodeVisual } from './ctc';
-import { decodeImageFile, resizeLineToTensor, trimUniformMargins } from './preprocess';
-import type { CropRect, ModelConfig, OcrResult } from './types';
+import { decodeImageFile, resizeLineToTensor } from './preprocess';
+import type { ModelConfig, OcrResult } from './types';
 
 export interface OcrEngine {
   config: ModelConfig;
-  recognizeBlob(blob: Blob, crop?: CropRect | null): Promise<OcrResult>;
+  recognizeBlob(blob: Blob): Promise<OcrResult>;
 }
 
-export const MODEL_CACHE_PREFIX = 'featherocr-model-';
+const MODEL_CACHE_PREFIX = 'featherocr-model-';
 
 let cachedPromise: Promise<OcrEngine> | null = null;
 
@@ -105,14 +105,13 @@ export function loadOcrEngine(): Promise<OcrEngine> {
 
     return {
       config,
-      async recognizeBlob(blob: Blob, crop?: CropRect | null): Promise<OcrResult> {
+      async recognizeBlob(blob: Blob): Promise<OcrResult> {
         const start = performance.now();
-        const decoded = await decodeImageFile(blob, crop);
-        const trimmed = trimUniformMargins(decoded.rgb, decoded.width, decoded.height);
+        const decoded = await decodeImageFile(blob);
         const tensorData = resizeLineToTensor(
-          trimmed.rgb,
-          trimmed.width,
-          trimmed.height,
+          decoded.rgb,
+          decoded.width,
+          decoded.height,
           config.input_width,
           config.input_height,
           stretch
@@ -124,15 +123,11 @@ export function loadOcrEngine(): Promise<OcrEngine> {
             candidate: '',
             status: 'empty',
             score: 0,
-            threshold: config.threshold,
             elapsedMs: performance.now() - start,
-            sourceWidth: decoded.sourceWidth,
-            sourceHeight: decoded.sourceHeight,
+            sourceWidth: decoded.width,
+            sourceHeight: decoded.height,
             resizedWidth: 0,
-            inputWidth: config.input_width,
             inputHeight: config.input_height,
-            trimmed: trimmed.trimmed,
-            cropped: decoded.cropped,
           };
         }
 
@@ -167,15 +162,11 @@ export function loadOcrEngine(): Promise<OcrEngine> {
           candidate: reading.text,
           status,
           score: reading.score,
-          threshold: config.threshold,
           elapsedMs,
-          sourceWidth: decoded.sourceWidth,
-          sourceHeight: decoded.sourceHeight,
+          sourceWidth: decoded.width,
+          sourceHeight: decoded.height,
           resizedWidth: tensorData.resizedWidth,
-          inputWidth: config.input_width,
           inputHeight: config.input_height,
-          trimmed: trimmed.trimmed,
-          cropped: decoded.cropped,
         };
       },
     };

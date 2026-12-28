@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ImageCropper } from './components/ImageCropper';
 import { SampleGallery } from './components/SampleGallery';
 import { loadOcrEngine, type OcrEngine } from './ocr/engine';
-import { renderCropPreviewUrl } from './ocr/preprocess';
+import { cropImageBlob, trimImageBlob } from './ocr/preprocess';
 import type { CropRect, OcrResult, SampleItem } from './ocr/types';
 
 type EngineState =
@@ -121,7 +121,15 @@ export function App() {
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const objectUrlRef = useRef<string | null>(null);
+  const croppedUrlRef = useRef<string | null>(null);
   const runIdRef = useRef(0);
+
+  const revokeCroppedUrl = useCallback(() => {
+    if (croppedUrlRef.current) {
+      URL.revokeObjectURL(croppedUrlRef.current);
+      croppedUrlRef.current = null;
+    }
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -140,19 +148,19 @@ export function App() {
     return () => {
       cancelled = true;
       if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current);
+      revokeCroppedUrl();
     };
-  }, []);
+  }, [revokeCroppedUrl]);
 
   const recognize = useCallback(
-    async (blob: Blob, crop: CropRect | null) => {
+    async (blob: Blob, runId: number) => {
       if (engineState.kind !== 'ready') return;
-      const runId = ++runIdRef.current;
       setError(null);
       setCopied(false);
       setShowCandidate(false);
       setIsRunning(true);
       try {
-        const ocr = await engineState.engine.recognizeBlob(blob, crop);
+        const ocr = await engineState.engine.recognizeBlob(blob);
         if (runId === runIdRef.current) {
           setResult(ocr);
         }
@@ -171,28 +179,46 @@ export function App() {
   );
 
   const applyNewSource = useCallback(
-    (
-      blob: Blob,
-      displayUrl: string,
-      isObjectUrl: boolean,
-      label: string,
-      sampleId: string | null
-    ) => {
-      if (objectUrlRef.current) {
-        URL.revokeObjectURL(objectUrlRef.current);
-        objectUrlRef.current = null;
-      }
-      if (isObjectUrl) objectUrlRef.current = displayUrl;
-      setSourceBlob(blob);
-      setSourceUrl(displayUrl);
-      setCroppedUrl(null);
+    async (blob: Blob, fallbackUrl: string | null, label: string, sampleId: string | null) => {
+      if (engineState.kind !== 'ready') return;
+      const runId = ++runIdRef.current;
+      setError(null);
+      setCopied(false);
+      setShowCandidate(false);
       setActiveCrop(null);
       setIsCropping(false);
       setActiveLabel(label);
       setActiveSampleId(sampleId);
-      void recognize(blob, null);
+      revokeCroppedUrl();
+      setCroppedUrl(null);
+      setIsRunning(true);
+
+      let baseBlob = blob;
+      try {
+        baseBlob = await trimImageBlob(blob);
+      } catch (err) {
+        if (runId === runIdRef.current) {
+          setResult(null);
+          setIsRunning(false);
+          setError(err instanceof Error ? err.message : '识别失败，请检查图片格式。');
+        }
+        return;
+      }
+      if (runId !== runIdRef.current) return;
+
+      if (objectUrlRef.current) {
+        URL.revokeObjectURL(objectUrlRef.current);
+        objectUrlRef.current = null;
+      }
+      const nextUrl =
+        baseBlob === blob && fallbackUrl ? fallbackUrl : URL.createObjectURL(baseBlob);
+      if (nextUrl !== fallbackUrl) objectUrlRef.current = nextUrl;
+
+      setSourceBlob(baseBlob);
+      setSourceUrl(nextUrl);
+      void recognize(baseBlob, runId);
     },
-    [recognize]
+    [engineState, recognize, revokeCroppedUrl]
   );
 
   const handleFile = useCallback(
@@ -202,8 +228,7 @@ export function App() {
         setError('仅支持 PNG、JPEG 和 WebP 图片格式。');
         return;
       }
-      const url = URL.createObjectURL(file);
-      applyNewSource(file, url, true, file.name, null);
+      void applyNewSource(file, null, file.name, null);
     },
     [engineState, applyNewSource]
   );
@@ -217,7 +242,7 @@ export function App() {
         if (!res.ok) throw new Error(`示例加载失败 (${res.status})`);
         const blob = await res.blob();
         const typed = blob.type ? blob : new Blob([blob], { type: 'image/png' });
-        applyNewSource(typed, sample.url, false, sample.title, sample.id);
+        await applyNewSource(typed, sample.url, sample.title, sample.id);
       } catch (err) {
         setError(err instanceof Error ? err.message : '示例加载失败。');
       }
@@ -226,30 +251,39 @@ export function App() {
   );
 
   const handleConfirmCrop = useCallback(
-    (crop: CropRect) => {
+    async (crop: CropRect) => {
       if (!sourceBlob || engineState.kind !== 'ready') return;
+      const runId = ++runIdRef.current;
       setActiveCrop(crop);
       setIsCropping(false);
-      void recognize(sourceBlob, crop);
-      const runId = runIdRef.current;
-      void renderCropPreviewUrl(sourceBlob, crop)
-        .then((url) => {
-          if (runId === runIdRef.current) setCroppedUrl(url);
-        })
-        .catch(() => {
-          if (runId === runIdRef.current) setCroppedUrl(null);
-        });
+      setIsRunning(true);
+      try {
+        const croppedBlob = await cropImageBlob(sourceBlob, crop);
+        if (runId !== runIdRef.current) return;
+        revokeCroppedUrl();
+        const nextUrl = URL.createObjectURL(croppedBlob);
+        croppedUrlRef.current = nextUrl;
+        setCroppedUrl(nextUrl);
+        void recognize(croppedBlob, runId);
+      } catch (err) {
+        if (runId === runIdRef.current) {
+          setIsRunning(false);
+          setError(err instanceof Error ? err.message : '裁剪失败。');
+        }
+      }
     },
-    [sourceBlob, engineState, recognize]
+    [sourceBlob, engineState, recognize, revokeCroppedUrl]
   );
 
   const handleResetCrop = useCallback(() => {
     if (!sourceBlob || engineState.kind !== 'ready') return;
+    const runId = ++runIdRef.current;
+    revokeCroppedUrl();
     setCroppedUrl(null);
     setActiveCrop(null);
     setIsCropping(false);
-    void recognize(sourceBlob, null);
-  }, [sourceBlob, engineState, recognize]);
+    void recognize(sourceBlob, runId);
+  }, [sourceBlob, engineState, recognize, revokeCroppedUrl]);
 
   useEffect(() => {
     const onPaste = (event: ClipboardEvent) => {
@@ -282,6 +316,7 @@ export function App() {
   };
 
   const isReady = engineState.kind === 'ready';
+  const threshold = engineState.kind === 'ready' ? engineState.engine.config.threshold : 0;
   const hasContent = Boolean(error || sourceUrl || isRunning || result);
 
   return (
@@ -464,7 +499,7 @@ export function App() {
                     ) : result.status === 'low_confidence' ? (
                       <div className="output-reject">
                         <p className="output-muted">
-                          低于阈值 {result.threshold.toFixed(3)}，已拒识
+                          低于阈值 {threshold.toFixed(3)}，已拒识
                         </p>
                         <button
                           type="button"
@@ -484,14 +519,13 @@ export function App() {
 
                   <div className="meta-row">
                     <span>
-                      置信度 {result.score.toFixed(3)} / {result.threshold.toFixed(3)}
+                      置信度 {result.score.toFixed(3)} / {threshold.toFixed(3)}
                     </span>
                     <span>{result.elapsedMs.toFixed(1)} ms</span>
                     <span>
                       {result.sourceWidth}×{result.sourceHeight} →{' '}
                       {result.resizedWidth > 0 ? `${result.resizedWidth}×${result.inputHeight}` : '跳过'}
                     </span>
-                    {result.trimmed && <span>已去边</span>}
                   </div>
                 </div>
               )}
