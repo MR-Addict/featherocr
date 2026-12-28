@@ -17,6 +17,9 @@ importers:
       react-dom:
         specifier: ^19.1.0
         version: 19.3.1(react@19.3.1)
+      react-image-crop:
+        specifier: ^12.0.1
+        version: 12.0.1(react@19.3.1)
     devDependencies:
       '@types/node':
         specifier: ^22.15.0
@@ -623,6 +626,11 @@ packages:
     peerDependencies:
       react: ^19.3.1
 
+  react-image-crop@12.0.1:
+    resolution: {integrity: sha512-sGmYVIoLZVX4TMqpWk6+pxDN9ixPTe2mStOJbtZs3/XbR7508w0D91GezQR87fGELrt+PLeAyypw6fZG9yT2dQ==}
+    peerDependencies:
+      react: '>=16.13.1'
+
   react-refresh@0.17.0:
     resolution: {integrity: sha512-z6F7K9bV85EfseRCp2bzrpyQ0Gkw1uLoCel9XBVWPg/TjRj94SkJzUTGfOa4bs7iJvBWtQG0Wq7wnI0syw3EBQ==}
     engines: {node: '>=0.10.0'}
@@ -1191,6 +1199,10 @@ snapshots:
     dependencies:
       react: 19.3.1
       scheduler: 0.28.0
+
+  react-image-crop@12.0.1(react@19.3.1):
+    dependencies:
+      react: 19.3.1
 
   react-refresh@0.17.0: {}
 

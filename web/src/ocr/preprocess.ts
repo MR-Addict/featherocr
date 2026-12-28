@@ -1,7 +1,9 @@
-export const MAX_FILE_BYTES = 1024 * 1024;
-export const MAX_DIMENSION = 2048;
-export const MAX_PIXELS = 262144;
-export const ALLOWED_MIME_TYPES = new Set(['image/png', 'image/jpeg']);
+import type { CropRect } from './types.ts';
+
+export const MAX_FILE_BYTES = 16 * 1024 * 1024;
+export const MAX_DIMENSION = 8192;
+export const MAX_DECODE_PIXELS = 262144;
+export const ALLOWED_MIME_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
 
 export function clamp(value: number, min: number, max: number): number {
   return value < min ? min : value > max ? max : value;
@@ -28,7 +30,7 @@ export function scaledWidth(
 
 export function validateImageMeta(width: number, height: number, byteLength?: number): void {
   if (byteLength !== undefined && byteLength > MAX_FILE_BYTES) {
-    throw new Error('图片超过 1 MiB 限制，请先裁剪为单行文字区域。');
+    throw new Error('图片超过 16 MiB 限制，请先裁剪为单行文字区域。');
   }
   if (
     !Number.isInteger(width) ||
@@ -36,13 +38,168 @@ export function validateImageMeta(width: number, height: number, byteLength?: nu
     width < 1 ||
     height < 1 ||
     width > MAX_DIMENSION ||
-    height > MAX_DIMENSION ||
-    width * height > MAX_PIXELS
+    height > MAX_DIMENSION
   ) {
     throw new Error(
-      `图片尺寸无效或过大（${width}×${height}），要求每边不超过 ${MAX_DIMENSION} 像素且总像素不超过 ${MAX_PIXELS}。`
+      `图片尺寸无效或过大（${width}×${height}），要求每边不超过 ${MAX_DIMENSION} 像素。`
     );
   }
+}
+
+export function resolveCropBounds(
+  srcWidth: number,
+  srcHeight: number,
+  crop: CropRect
+): { sx: number; sy: number; sw: number; sh: number } {
+  const sx = clamp(Math.round(crop.x * srcWidth), 0, Math.max(0, srcWidth - 1));
+  const sy = clamp(Math.round(crop.y * srcHeight), 0, Math.max(0, srcHeight - 1));
+  const ex = clamp(Math.round((crop.x + crop.width) * srcWidth), sx + 1, srcWidth);
+  const ey = clamp(Math.round((crop.y + crop.height) * srcHeight), sy + 1, srcHeight);
+  return { sx, sy, sw: ex - sx, sh: ey - sy };
+}
+
+export function trimUniformMargins(
+  rgb: Uint8Array,
+  width: number,
+  height: number,
+  options?: { tolerance?: number; pad?: number }
+): { rgb: Uint8Array; width: number; height: number; trimmed: boolean } {
+  const tolerance = options?.tolerance ?? 10;
+  const pad = options?.pad ?? 3;
+  const unchanged = { rgb, width, height, trimmed: false };
+  if (width < 1 || height < 1 || rgb.length !== width * height * 3) {
+    return unchanged;
+  }
+
+  const corners: Array<[number, number]> = [
+    [0, 0],
+    [width - 1, 0],
+    [0, height - 1],
+    [width - 1, height - 1],
+  ];
+  const cornerPixels = corners.map(([cx, cy]) => {
+    const offset = (cy * width + cx) * 3;
+    return [rgb[offset], rgb[offset + 1], rgb[offset + 2]];
+  });
+
+  for (let c = 0; c < 3; c++) {
+    let min = cornerPixels[0][c];
+    let max = cornerPixels[0][c];
+    for (let i = 1; i < 4; i++) {
+      const value = cornerPixels[i][c];
+      if (value < min) min = value;
+      if (value > max) max = value;
+    }
+    if (max - min > tolerance) {
+      return unchanged;
+    }
+  }
+
+  const bg = [0, 1, 2].map((c) =>
+    Math.round(
+      (cornerPixels[0][c] + cornerPixels[1][c] + cornerPixels[2][c] + cornerPixels[3][c]) / 4
+    )
+  );
+
+  const matchesBg = (offset: number): boolean =>
+    Math.abs(rgb[offset] - bg[0]) <= tolerance &&
+    Math.abs(rgb[offset + 1] - bg[1]) <= tolerance &&
+    Math.abs(rgb[offset + 2] - bg[2]) <= tolerance;
+
+  const rowUniform = (y: number): boolean => {
+    let offset = y * width * 3;
+    for (let x = 0; x < width; x++, offset += 3) {
+      if (!matchesBg(offset)) return false;
+    }
+    return true;
+  };
+
+  const colUniform = (x: number): boolean => {
+    let offset = x * 3;
+    const step = width * 3;
+    for (let y = 0; y < height; y++, offset += step) {
+      if (!matchesBg(offset)) return false;
+    }
+    return true;
+  };
+
+  let top = 0;
+  while (top < height && rowUniform(top)) top++;
+  if (top >= height) return unchanged;
+
+  let bottom = height - 1;
+  while (bottom > top && rowUniform(bottom)) bottom--;
+
+  let left = 0;
+  while (left < width && colUniform(left)) left++;
+  if (left >= width) return unchanged;
+
+  let right = width - 1;
+  while (right > left && colUniform(right)) right--;
+
+  const x0 = Math.max(0, left - pad);
+  const y0 = Math.max(0, top - pad);
+  const x1 = Math.min(width - 1, right + pad);
+  const y1 = Math.min(height - 1, bottom + pad);
+  const newW = x1 - x0 + 1;
+  const newH = y1 - y0 + 1;
+
+  if (newW < 8 || newH < 8 || (newW === width && newH === height)) {
+    return unchanged;
+  }
+
+  const out = new Uint8Array(newW * newH * 3);
+  for (let y = 0; y < newH; y++) {
+    const srcStart = ((y0 + y) * width + x0) * 3;
+    out.set(rgb.subarray(srcStart, srcStart + newW * 3), y * newW * 3);
+  }
+  return { rgb: out, width: newW, height: newH, trimmed: true };
+}
+
+export function downsampleBox2x(
+  rgb: Uint8Array,
+  width: number,
+  height: number,
+  targetHeight: number
+): { rgb: Uint8Array; width: number; height: number } {
+  let currentRgb = rgb;
+  let w = width;
+  let h = height;
+
+  while (h > targetHeight * 2 && w >= 2 && h >= 2) {
+    const nw = Math.floor(w / 2);
+    const nh = Math.floor(h / 2);
+    const next = new Uint8Array(nw * nh * 3);
+    for (let y = 0; y < nh; y++) {
+      const row0 = 2 * y * w * 3;
+      const row1 = (2 * y + 1) * w * 3;
+      for (let x = 0; x < nw; x++) {
+        const offsets = [
+          row0 + 2 * x * 3,
+          row0 + (2 * x + 1) * 3,
+          row1 + 2 * x * 3,
+          row1 + (2 * x + 1) * 3,
+        ];
+        const outOffset = (y * nw + x) * 3;
+        for (let c = 0; c < 3; c++) {
+          const sum =
+            currentRgb[offsets[0] + c] +
+            currentRgb[offsets[1] + c] +
+            currentRgb[offsets[2] + c] +
+            currentRgb[offsets[3] + c];
+          next[outOffset + c] = Math.floor(sum / 4 + 0.5);
+        }
+      }
+    }
+    currentRgb = next;
+    w = nw;
+    h = nh;
+  }
+
+  if (currentRgb === rgb) {
+    return { rgb, width, height };
+  }
+  return { rgb: currentRgb, width: w, height: h };
 }
 
 export function isSolidColorRgb(rgb: Uint8Array, pixelCount: number): boolean {
@@ -101,16 +258,26 @@ export function resizeLineToTensor(
     return null;
   }
 
-  const dw = scaledWidth(width, height, inputWidth, inputHeight, stretch);
+  let srcRgb = rgb;
+  let srcWidth = width;
+  let srcHeight = height;
+  if (height > inputHeight * 2) {
+    const downsampled = downsampleBox2x(rgb, width, height, inputHeight);
+    srcRgb = downsampled.rgb;
+    srcWidth = downsampled.width;
+    srcHeight = downsampled.height;
+  }
+
+  const dw = scaledWidth(srcWidth, srcHeight, inputWidth, inputHeight, stretch);
   const left = new Int32Array(dw);
   const right = new Int32Array(dw);
   const fx = new Float64Array(dw);
 
   for (let x = 0; x < dw; x++) {
-    const sx = clamp(((x + 0.5) * width) / dw - 0.5, 0, width - 1);
+    const sx = clamp(((x + 0.5) * srcWidth) / dw - 0.5, 0, srcWidth - 1);
     const l = Math.trunc(sx);
     left[x] = l;
-    right[x] = l + 1 < width ? l + 1 : width - 1;
+    right[x] = l + 1 < srcWidth ? l + 1 : srcWidth - 1;
     fx[x] = sx - l;
   }
 
@@ -118,13 +285,13 @@ export function resizeLineToTensor(
   const data = new Float32Array(3 * plane);
 
   for (let y = 0; y < inputHeight; y++) {
-    const sy = clamp(((y + 0.5) * height) / inputHeight - 0.5, 0, height - 1);
+    const sy = clamp(((y + 0.5) * srcHeight) / inputHeight - 0.5, 0, srcHeight - 1);
     const top = Math.trunc(sy);
-    const bottom = top + 1 < height ? top + 1 : height - 1;
+    const bottom = top + 1 < srcHeight ? top + 1 : srcHeight - 1;
     const fy = sy - top;
 
-    const topOffset = 3 * top * width;
-    const bottomOffset = 3 * bottom * width;
+    const topOffset = 3 * top * srcWidth;
+    const bottomOffset = 3 * bottom * srcWidth;
     const rowOut = y * inputWidth;
 
     for (let x = 0; x < dw; x++) {
@@ -136,10 +303,10 @@ export function resizeLineToTensor(
 
       for (let c = 0; c < 3; c++) {
         const chOffset = 2 - c; // RGB -> BGR
-        const tl = rgb[ptl + chOffset];
-        const a = tl + (rgb[ptr + chOffset] - tl) * f;
-        const bl = rgb[pbl + chOffset];
-        const b = bl + (rgb[pbr + chOffset] - bl) * f;
+        const tl = srcRgb[ptl + chOffset];
+        const a = tl + (srcRgb[ptr + chOffset] - tl) * f;
+        const bl = srcRgb[pbl + chOffset];
+        const b = bl + (srcRgb[pbr + chOffset] - bl) * f;
         let value = Math.floor(a + (b - a) * fy + 0.5);
         value = clamp(value, 0, 255);
         data[c * plane + rowOut + x] = Math.fround(value) / Math.fround(127.5) - 1.0;
@@ -157,36 +324,94 @@ export function resizeLineToTensor(
   return { data, resizedWidth: dw, width: inputWidth, height: inputHeight };
 }
 
+export async function renderCropPreviewUrl(blob: Blob, crop: CropRect): Promise<string> {
+  const bitmap = await createImageBitmap(blob, {
+    imageOrientation: 'from-image',
+    colorSpaceConversion: 'none',
+  });
+  let url: string;
+  try {
+    const { sx, sy, sw, sh } = resolveCropBounds(bitmap.width, bitmap.height, crop);
+    const canvas = document.createElement('canvas');
+    canvas.width = sw;
+    canvas.height = sh;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('浏览器不支持 Canvas 2D 图像处理。');
+    }
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, sw, sh);
+    ctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, sw, sh);
+    url = canvas.toDataURL('image/png');
+  } finally {
+    bitmap.close();
+  }
+  return url;
+}
+
 export async function decodeImageFile(
-  file: Blob
-): Promise<{ rgb: Uint8Array; width: number; height: number; byteLength: number }> {
+  file: Blob,
+  crop?: CropRect | null
+): Promise<{
+  rgb: Uint8Array;
+  width: number;
+  height: number;
+  sourceWidth: number;
+  sourceHeight: number;
+  cropped: boolean;
+  byteLength: number;
+}> {
   if (!ALLOWED_MIME_TYPES.has(file.type)) {
-    throw new Error('仅支持 PNG 和 JPEG 图片格式。');
+    throw new Error('仅支持 PNG、JPEG 和 WebP 图片格式。');
   }
   if (file.size > MAX_FILE_BYTES) {
-    throw new Error('图片超过 1 MiB 限制，请先裁剪为单行文字区域。');
+    throw new Error('图片超过 16 MiB 限制，请先裁剪为单行文字区域。');
   }
 
   const bitmap = await createImageBitmap(file, {
-    premultiplyAlpha: 'none',
+    imageOrientation: 'from-image',
     colorSpaceConversion: 'none',
   });
   try {
-    const { width, height } = bitmap;
-    validateImageMeta(width, height, file.size);
+    const sourceWidth = bitmap.width;
+    const sourceHeight = bitmap.height;
+    validateImageMeta(sourceWidth, sourceHeight, file.size);
+
+    const { sx, sy, sw, sh } =
+      crop != null
+        ? resolveCropBounds(sourceWidth, sourceHeight, crop)
+        : { sx: 0, sy: 0, sw: sourceWidth, sh: sourceHeight };
+
+    let targetW = sw;
+    let targetH = sh;
+    if (sw * sh > MAX_DECODE_PIXELS || Math.max(sw, sh) > 1024) {
+      const scale = Math.min(
+        1,
+        1024 / Math.max(sw, sh),
+        Math.sqrt(MAX_DECODE_PIXELS / (sw * sh))
+      );
+      targetW = Math.max(1, Math.round(sw * scale));
+      targetH = Math.max(1, Math.round(sh * scale));
+    }
+
     const canvas = document.createElement('canvas');
-    canvas.width = width;
-    canvas.height = height;
+    canvas.width = targetW;
+    canvas.height = targetH;
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
     if (!ctx) {
       throw new Error('浏览器不支持 Canvas 2D 图像处理。');
     }
-    ctx.drawImage(bitmap, 0, 0);
-    const imageData = ctx.getImageData(0, 0, width, height);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, targetW, targetH);
+    ctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, targetW, targetH);
+    const imageData = ctx.getImageData(0, 0, targetW, targetH);
     return {
       rgb: rgbaToRgb(imageData.data),
-      width,
-      height,
+      width: targetW,
+      height: targetH,
+      sourceWidth,
+      sourceHeight,
+      cropped: crop != null,
       byteLength: file.size,
     };
   } finally {

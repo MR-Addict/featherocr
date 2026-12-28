@@ -1,10 +1,16 @@
+export interface CropRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 export interface ModelConfig {
   version: string;
   decoder: string;
   alphabet: string;
   input_width: number;
   input_height: number;
-  pad_mode?: string;
   stretch?: number;
   threshold: number;
 }
@@ -23,7 +29,8 @@ export interface OcrResult {
   resizedWidth: number;
   inputWidth: number;
   inputHeight: number;
-  modelVersion: string;
+  trimmed?: boolean;
+  cropped?: boolean;
 }
 
 export type SampleScenarioId = 'meters' | 'labels' | 'scenes' | 'captcha' | 'reject';
@@ -32,7 +39,6 @@ export type ScenarioFilter = 'all' | SampleScenarioId;
 export interface SampleScenario {
   id: ScenarioFilter;
   label: string;
-  description: string;
 }
 
 export interface SampleItem {
@@ -40,11 +46,5 @@ export interface SampleItem {
   scenario: SampleScenarioId;
   title: string;
   category: string;
-  description: string;
-  feature: string;
-  tags: string[];
   url: string;
-  sourceNote: string;
-  expectedHint: string;
-  expectedStatus: 'ok' | 'reject';
 }

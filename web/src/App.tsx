@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ImageCropper } from './components/ImageCropper';
 import { SampleGallery } from './components/SampleGallery';
-import { compareWithSample } from './ocr/compare';
 import { loadOcrEngine, type OcrEngine } from './ocr/engine';
-import type { OcrResult, SampleItem } from './ocr/types';
-import { SAMPLES } from './samples';
+import { renderCropPreviewUrl } from './ocr/preprocess';
+import type { CropRect, OcrResult, SampleItem } from './ocr/types';
 
 type EngineState =
   | { kind: 'loading' }
@@ -16,43 +16,11 @@ const STATUS_LABEL: Record<OcrResult['status'], string> = {
   empty: '无文字',
 };
 
-function BrandMark() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path
-        d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-      />
-      <path
-        d="M8.5 12h7M11 8.5l-2.5 7M15.5 8.5L13 15.5"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function UploadIcon() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path
-        d="M12 16V5M7.5 9.5L12 5l4.5 4.5M5 16v1.5A2.5 2.5 0 0 0 7.5 20h9a2.5 2.5 0 0 0 2.5-2.5V16"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
+const ACCEPTED_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
 
 function CopyIcon() {
   return (
-    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
       <rect x="9" y="9" width="11" height="11" rx="2" stroke="currentColor" strokeWidth="1.8" />
       <path
         d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"
@@ -66,7 +34,7 @@ function CopyIcon() {
 
 function CheckIcon() {
   return (
-    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
       <path
         d="M5 13l4 4L19 7"
         stroke="currentColor"
@@ -78,9 +46,70 @@ function CheckIcon() {
   );
 }
 
+function CropIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M6 2v14a2 2 0 0 0 2 2h14"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M18 22V8a2 2 0 0 0-2-2H2"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function ResetIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M3 12a9 9 0 1 0 3-6.7L3 8"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M3 3v5h5"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function ReplaceIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <rect x="3" y="4" width="18" height="16" rx="2" stroke="currentColor" strokeWidth="1.8" />
+      <path
+        d="M12 15V9M9 12l3-3 3 3"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 export function App() {
   const [engineState, setEngineState] = useState<EngineState>({ kind: 'loading' });
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [sourceBlob, setSourceBlob] = useState<Blob | null>(null);
+  const [sourceUrl, setSourceUrl] = useState<string | null>(null);
+  const [croppedUrl, setCroppedUrl] = useState<string | null>(null);
+  const [activeCrop, setActiveCrop] = useState<CropRect | null>(null);
+  const [isCropping, setIsCropping] = useState(false);
   const [activeLabel, setActiveLabel] = useState<string>('');
   const [activeSampleId, setActiveSampleId] = useState<string | null>(null);
   const [result, setResult] = useState<OcrResult | null>(null);
@@ -114,34 +143,16 @@ export function App() {
     };
   }, []);
 
-  const updatePreview = useCallback((url: string, isObjectUrl: boolean) => {
-    if (objectUrlRef.current) {
-      URL.revokeObjectURL(objectUrlRef.current);
-      objectUrlRef.current = null;
-    }
-    if (isObjectUrl) objectUrlRef.current = url;
-    setPreviewUrl(url);
-  }, []);
-
-  const runOnBlob = useCallback(
-    async (
-      blob: Blob,
-      label: string,
-      displayUrl: string,
-      isObjectUrl: boolean,
-      sampleId: string | null
-    ) => {
+  const recognize = useCallback(
+    async (blob: Blob, crop: CropRect | null) => {
       if (engineState.kind !== 'ready') return;
       const runId = ++runIdRef.current;
       setError(null);
       setCopied(false);
       setShowCandidate(false);
-      setActiveLabel(label);
-      setActiveSampleId(sampleId);
-      updatePreview(displayUrl, isObjectUrl);
       setIsRunning(true);
       try {
-        const ocr = await engineState.engine.recognizeBlob(blob);
+        const ocr = await engineState.engine.recognizeBlob(blob, crop);
         if (runId === runIdRef.current) {
           setResult(ocr);
         }
@@ -156,15 +167,45 @@ export function App() {
         }
       }
     },
-    [engineState, updatePreview]
+    [engineState]
+  );
+
+  const applyNewSource = useCallback(
+    (
+      blob: Blob,
+      displayUrl: string,
+      isObjectUrl: boolean,
+      label: string,
+      sampleId: string | null
+    ) => {
+      if (objectUrlRef.current) {
+        URL.revokeObjectURL(objectUrlRef.current);
+        objectUrlRef.current = null;
+      }
+      if (isObjectUrl) objectUrlRef.current = displayUrl;
+      setSourceBlob(blob);
+      setSourceUrl(displayUrl);
+      setCroppedUrl(null);
+      setActiveCrop(null);
+      setIsCropping(false);
+      setActiveLabel(label);
+      setActiveSampleId(sampleId);
+      void recognize(blob, null);
+    },
+    [recognize]
   );
 
   const handleFile = useCallback(
     (file: File) => {
+      if (engineState.kind !== 'ready') return;
+      if (!ACCEPTED_IMAGE_TYPES.has(file.type)) {
+        setError('仅支持 PNG、JPEG 和 WebP 图片格式。');
+        return;
+      }
       const url = URL.createObjectURL(file);
-      void runOnBlob(file, file.name, url, true, null);
+      applyNewSource(file, url, true, file.name, null);
     },
-    [runOnBlob]
+    [engineState, applyNewSource]
   );
 
   const handleSample = useCallback(
@@ -176,20 +217,46 @@ export function App() {
         if (!res.ok) throw new Error(`示例加载失败 (${res.status})`);
         const blob = await res.blob();
         const typed = blob.type ? blob : new Blob([blob], { type: 'image/png' });
-        await runOnBlob(typed, sample.title, sample.url, false, sample.id);
+        applyNewSource(typed, sample.url, false, sample.title, sample.id);
       } catch (err) {
         setError(err instanceof Error ? err.message : '示例加载失败。');
       }
     },
-    [engineState, runOnBlob]
+    [engineState, applyNewSource]
   );
+
+  const handleConfirmCrop = useCallback(
+    (crop: CropRect) => {
+      if (!sourceBlob || engineState.kind !== 'ready') return;
+      setActiveCrop(crop);
+      setIsCropping(false);
+      void recognize(sourceBlob, crop);
+      const runId = runIdRef.current;
+      void renderCropPreviewUrl(sourceBlob, crop)
+        .then((url) => {
+          if (runId === runIdRef.current) setCroppedUrl(url);
+        })
+        .catch(() => {
+          if (runId === runIdRef.current) setCroppedUrl(null);
+        });
+    },
+    [sourceBlob, engineState, recognize]
+  );
+
+  const handleResetCrop = useCallback(() => {
+    if (!sourceBlob || engineState.kind !== 'ready') return;
+    setCroppedUrl(null);
+    setActiveCrop(null);
+    setIsCropping(false);
+    void recognize(sourceBlob, null);
+  }, [sourceBlob, engineState, recognize]);
 
   useEffect(() => {
     const onPaste = (event: ClipboardEvent) => {
       const items = event.clipboardData?.items;
       if (!items) return;
       for (const item of items) {
-        if (item.type === 'image/png' || item.type === 'image/jpeg') {
+        if (ACCEPTED_IMAGE_TYPES.has(item.type)) {
           const file = item.getAsFile();
           if (file) {
             event.preventDefault();
@@ -215,23 +282,12 @@ export function App() {
   };
 
   const isReady = engineState.kind === 'ready';
-  const scorePct = result ? Math.round(result.score * 1000) / 10 : 0;
-  const thresholdPct = result ? Math.round(result.threshold * 1000) / 10 : 0;
-  const hasContent = Boolean(error || previewUrl || isRunning || result);
-  const activeSample = useMemo(
-    () => (activeSampleId ? SAMPLES.find((sample) => sample.id === activeSampleId) ?? null : null),
-    [activeSampleId]
-  );
-  const verdict =
-    result && activeSample && !isRunning ? compareWithSample(activeSample, result) : null;
+  const hasContent = Boolean(error || sourceUrl || isRunning || result);
 
   return (
     <div className="page">
       <header className="header">
         <div className="brand">
-          <div className="logo">
-            <BrandMark />
-          </div>
           <h1>FeatherOCR</h1>
           {engineState.kind === 'ready' && (
             <span className="version-tag">v{engineState.engine.config.version}</span>
@@ -240,26 +296,15 @@ export function App() {
 
         <nav className="header-nav">
           {engineState.kind === 'loading' && (
-            <span className="status-pill loading">
+            <span className="status-text">
               <span className="spinner" aria-hidden="true" />
               加载中
             </span>
           )}
-          {engineState.kind === 'ready' && (
-            <span className="status-pill ready">
-              <span className="dot" aria-hidden="true" />
-              本地就绪
-            </span>
-          )}
           {engineState.kind === 'error' && (
-            <span className="status-pill error">加载失败</span>
+            <span className="status-text error">加载失败</span>
           )}
-          <a
-            className="text-link"
-            href="https://github.com/MR-Addict/featherocr"
-            target="_blank"
-            rel="noreferrer"
-          >
+          <a className="text-link" href="https://github.com/MR-Addict/featherocr">
             GitHub
           </a>
         </nav>
@@ -272,7 +317,9 @@ export function App() {
 
         <section className={`workspace ${hasContent ? 'has-result' : ''}`}>
           <div
-            className={`dropzone ${isDragging ? 'dragging' : ''} ${!isReady ? 'disabled' : ''}`}
+            className={`dropzone ${isDragging ? 'dragging' : ''} ${
+              !isReady ? 'disabled' : ''
+            } ${sourceUrl ? 'has-image' : ''} ${isCropping ? 'cropping' : ''}`}
             onDragOver={(e) => {
               e.preventDefault();
               if (isReady) setIsDragging(true);
@@ -285,21 +332,23 @@ export function App() {
               const file = e.dataTransfer.files?.[0];
               if (file) handleFile(file);
             }}
-            onClick={() => isReady && fileInputRef.current?.click()}
-            role="button"
-            tabIndex={isReady ? 0 : -1}
+            onClick={() => {
+              if (isReady && !sourceUrl && !isCropping) fileInputRef.current?.click();
+            }}
+            role={sourceUrl ? undefined : 'button'}
+            tabIndex={isReady && !sourceUrl ? 0 : -1}
             onKeyDown={(e) => {
-              if (isReady && (e.key === 'Enter' || e.key === ' ')) {
+              if (isReady && !sourceUrl && (e.key === 'Enter' || e.key === ' ')) {
                 e.preventDefault();
                 fileInputRef.current?.click();
               }
             }}
-            aria-label="上传、拖拽或粘贴图片"
+            aria-label={sourceUrl ? undefined : '上传、拖拽或粘贴图片'}
           >
             <input
               ref={fileInputRef}
               type="file"
-              accept="image/png,image/jpeg"
+              accept="image/png,image/jpeg,image/webp"
               hidden
               onChange={(e) => {
                 const file = e.target.files?.[0];
@@ -308,36 +357,92 @@ export function App() {
               }}
             />
 
-            {previewUrl ? (
-              <div className="preview-stage">
-                <img src={previewUrl} alt={activeLabel || '待识别图片'} />
-                <span className="preview-caption">
-                  {activeLabel}
-                  <span className="replace-hint"> · 点击替换</span>
-                </span>
-              </div>
+            {sourceUrl ? (
+              isCropping ? (
+                <ImageCropper
+                  src={sourceUrl}
+                  initialCrop={activeCrop}
+                  onConfirm={handleConfirmCrop}
+                  onClear={handleResetCrop}
+                  onCancel={() => setIsCropping(false)}
+                />
+              ) : (
+                <div className="pane-inner">
+                  <div className="pane-header">
+                    <span className="pane-label">{activeCrop ? '裁剪预览' : '原图'}</span>
+                    <div className="pane-actions">
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        aria-label={activeCrop ? '重新裁剪' : '裁剪'}
+                        title={activeCrop ? '重新裁剪' : '裁剪'}
+                        onClick={() => setIsCropping(true)}
+                      >
+                        <CropIcon />
+                      </button>
+                      {activeCrop && (
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          aria-label="还原原图"
+                          title="还原原图"
+                          onClick={handleResetCrop}
+                        >
+                          <ResetIcon />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        aria-label="更换图片"
+                        title="更换图片"
+                        onClick={() => fileInputRef.current?.click()}
+                      >
+                        <ReplaceIcon />
+                      </button>
+                    </div>
+                  </div>
+                  <div
+                    className="pane-stage"
+                    onClick={() => fileInputRef.current?.click()}
+                    title="点击更换图片"
+                  >
+                    <img src={croppedUrl || sourceUrl} alt={activeLabel || '待识别图片'} />
+                  </div>
+                </div>
+              )
             ) : (
               <div className="dropzone-empty">
-                <div className="dropzone-icon" aria-hidden="true">
-                  <UploadIcon />
-                </div>
-                <p className="dropzone-title">拖入、粘贴或点击上传图片</p>
-                <p className="dropzone-hint">单行英文或数字 · PNG / JPEG · 图片不上传</p>
+                <p className="dropzone-title">拖入、粘贴或点击选择图片</p>
+                <p className="dropzone-hint">PNG / JPEG / WebP · 浏览器本地离线识别</p>
               </div>
             )}
           </div>
 
           {hasContent && (
             <div className="result-panel" aria-live="polite">
-              <div className="result-header">
-                <span className="result-label">
+              <div className="pane-header">
+                <span className="pane-label">
                   识别结果
+                  {result && (
+                    <span className={`result-badge status-${result.status}`}>
+                      {STATUS_LABEL[result.status]}
+                    </span>
+                  )}
                   {isRunning && <span className="spinner inline-spinner" aria-hidden="true" />}
                 </span>
-                {result && (
-                  <span className={`result-badge status-${result.status}`}>
-                    {STATUS_LABEL[result.status]}
-                  </span>
+                {result?.status === 'ok' && (
+                  <div className="pane-actions">
+                    <button
+                      type="button"
+                      className={`icon-btn ${copied ? 'copied' : ''}`}
+                      onClick={() => void onCopy()}
+                      aria-label={copied ? '已复制' : '复制结果'}
+                      title={copied ? '已复制' : '复制结果'}
+                    >
+                      {copied ? <CheckIcon /> : <CopyIcon />}
+                    </button>
+                  </div>
                 )}
               </div>
 
@@ -345,29 +450,17 @@ export function App() {
 
               {!result && isRunning && (
                 <div className="result-body is-running">
-                  <p className="output-muted">识别中…</p>
+                  <div className="output-area">
+                    <p className="output-muted">识别中…</p>
+                  </div>
                 </div>
               )}
 
               {result && (
-                <div
-                  className={`result-body ${isRunning ? 'is-running' : ''}`}
-                  key={`${activeLabel}-${result.elapsedMs}`}
-                >
+                <div className={`result-body ${isRunning ? 'is-running' : ''}`}>
                   <div className="output-area">
                     {result.status === 'ok' ? (
-                      <div className="output-ok">
-                        <code className="output-text">{result.text}</code>
-                        <button
-                          type="button"
-                          className={`copy-btn ${copied ? 'copied' : ''}`}
-                          onClick={() => void onCopy()}
-                          aria-label={copied ? '已复制' : '复制结果'}
-                          title={copied ? '已复制' : '复制结果'}
-                        >
-                          {copied ? <CheckIcon /> : <CopyIcon />}
-                        </button>
-                      </div>
+                      <code className="output-text">{result.text}</code>
                     ) : result.status === 'low_confidence' ? (
                       <div className="output-reject">
                         <p className="output-muted">
@@ -389,37 +482,16 @@ export function App() {
                     )}
                   </div>
 
-                  <div className="score-block">
-                    <div className="score-head">
-                      <span>置信度</span>
-                      <strong>
-                        {result.score.toFixed(3)}
-                        <span className="score-sep"> / {result.threshold.toFixed(3)}</span>
-                      </strong>
-                    </div>
-                    <div className="score-track">
-                      <div
-                        className={`score-fill status-${result.status}`}
-                        style={{ width: `${Math.min(100, Math.max(0, scorePct))}%` }}
-                      />
-                      <div
-                        className="score-threshold"
-                        style={{ left: `${Math.min(100, Math.max(0, thresholdPct))}%` }}
-                      />
-                    </div>
-                  </div>
-
                   <div className="meta-row">
+                    <span>
+                      置信度 {result.score.toFixed(3)} / {result.threshold.toFixed(3)}
+                    </span>
                     <span>{result.elapsedMs.toFixed(1)} ms</span>
                     <span>
                       {result.sourceWidth}×{result.sourceHeight} →{' '}
                       {result.resizedWidth > 0 ? `${result.resizedWidth}×${result.inputHeight}` : '跳过'}
                     </span>
-                    {activeSample && verdict && (
-                      <span className={`verdict ${verdict.state}`}>
-                        {verdict.state === 'match' ? verdict.label : `预期 ${activeSample.expectedHint}`}
-                      </span>
-                    )}
+                    {result.trimmed && <span>已去边</span>}
                   </div>
                 </div>
               )}
@@ -431,8 +503,7 @@ export function App() {
       </main>
 
       <footer className="footer">
-        <p>本地离线推理 · 0–9 A–Z a–z 区分大小写 · ONNX Runtime Web</p>
-        <p className="footer-note">置信度仅用于拒识，关键场景请人工复核</p>
+        <p>本地离线推理 · 0–9 A–Z a–z 区分大小写 · ONNX Runtime Web · 置信度仅用于拒识，关键场景请人工复核</p>
       </footer>
     </div>
   );

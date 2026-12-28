@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import type { SampleItem, ScenarioFilter } from '../ocr/types';
 import { SAMPLES, SCENARIOS } from '../samples';
 
@@ -10,11 +10,8 @@ interface SampleGalleryProps {
 
 export function SampleGallery({ activeSampleId, disabled, onSelect }: SampleGalleryProps) {
   const [scenario, setScenario] = useState<ScenarioFilter>('all');
-
-  const visibleSamples = useMemo(
-    () => (scenario === 'all' ? SAMPLES : SAMPLES.filter((sample) => sample.scenario === scenario)),
-    [scenario]
-  );
+  const visibleSamples =
+    scenario === 'all' ? SAMPLES : SAMPLES.filter((sample) => sample.scenario === scenario);
 
   return (
     <section className="samples-section" aria-label="示例">
@@ -51,8 +48,8 @@ export function SampleGallery({ activeSampleId, disabled, onSelect }: SampleGall
             </div>
             <div className="sample-meta">
               <span className="sample-title">{sample.title}</span>
-              <span className={`sample-hint ${sample.expectedStatus === 'reject' ? 'is-reject' : ''}`}>
-                {sample.expectedStatus === 'reject' ? '拒识' : sample.category}
+              <span className={`sample-hint ${sample.scenario === 'reject' ? 'is-reject' : ''}`}>
+                {sample.scenario === 'reject' ? '拒识' : sample.category}
               </span>
             </div>
           </button>
