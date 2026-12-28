@@ -178,21 +178,38 @@ export function App() {
     [engineState]
   );
 
-  const applyNewSource = useCallback(
-    async (blob: Blob, fallbackUrl: string | null, label: string, sampleId: string | null) => {
-      if (engineState.kind !== 'ready') return;
+  const replaceObjectUrl = useCallback((nextUrl: string | null) => {
+    if (objectUrlRef.current) {
+      URL.revokeObjectURL(objectUrlRef.current);
+      objectUrlRef.current = null;
+    }
+    objectUrlRef.current = nextUrl;
+  }, []);
+
+  const beginTransition = useCallback(
+    (previewUrl: string, isObjectUrl: boolean, label: string, sampleId: string | null): number => {
       const runId = ++runIdRef.current;
+      replaceObjectUrl(isObjectUrl ? previewUrl : null);
+      revokeCroppedUrl();
       setError(null);
       setCopied(false);
       setShowCandidate(false);
+      setResult(null);
+      setCroppedUrl(null);
       setActiveCrop(null);
       setIsCropping(false);
       setActiveLabel(label);
       setActiveSampleId(sampleId);
-      revokeCroppedUrl();
-      setCroppedUrl(null);
+      setSourceBlob(null);
+      setSourceUrl(previewUrl);
       setIsRunning(true);
+      return runId;
+    },
+    [replaceObjectUrl, revokeCroppedUrl]
+  );
 
+  const processNewBlob = useCallback(
+    async (blob: Blob, runId: number, currentUrl: string, isObjectUrl: boolean) => {
       let baseBlob = blob;
       try {
         baseBlob = await trimImageBlob(blob);
@@ -206,19 +223,18 @@ export function App() {
       }
       if (runId !== runIdRef.current) return;
 
-      if (objectUrlRef.current) {
-        URL.revokeObjectURL(objectUrlRef.current);
-        objectUrlRef.current = null;
+      if (baseBlob !== blob) {
+        const trimmedUrl = URL.createObjectURL(baseBlob);
+        replaceObjectUrl(trimmedUrl);
+        setSourceUrl(trimmedUrl);
+      } else if (!isObjectUrl) {
+        setSourceUrl(currentUrl);
       }
-      const nextUrl =
-        baseBlob === blob && fallbackUrl ? fallbackUrl : URL.createObjectURL(baseBlob);
-      if (nextUrl !== fallbackUrl) objectUrlRef.current = nextUrl;
 
       setSourceBlob(baseBlob);
-      setSourceUrl(nextUrl);
       void recognize(baseBlob, runId);
     },
-    [engineState, recognize, revokeCroppedUrl]
+    [replaceObjectUrl, recognize]
   );
 
   const handleFile = useCallback(
@@ -228,32 +244,42 @@ export function App() {
         setError('仅支持 PNG、JPEG 和 WebP 图片格式。');
         return;
       }
-      void applyNewSource(file, null, file.name, null);
+      const previewUrl = URL.createObjectURL(file);
+      const runId = beginTransition(previewUrl, true, file.name, null);
+      void processNewBlob(file, runId, previewUrl, true);
     },
-    [engineState, applyNewSource]
+    [engineState, beginTransition, processNewBlob]
   );
 
   const handleSample = useCallback(
     async (sample: SampleItem) => {
       if (engineState.kind !== 'ready') return;
-      setError(null);
+      const runId = beginTransition(sample.url, false, sample.title, sample.id);
       try {
         const res = await fetch(sample.url);
         if (!res.ok) throw new Error(`示例加载失败 (${res.status})`);
         const blob = await res.blob();
+        if (runId !== runIdRef.current) return;
         const typed = blob.type ? blob : new Blob([blob], { type: 'image/png' });
-        await applyNewSource(typed, sample.url, sample.title, sample.id);
+        await processNewBlob(typed, runId, sample.url, false);
       } catch (err) {
-        setError(err instanceof Error ? err.message : '示例加载失败。');
+        if (runId === runIdRef.current) {
+          setIsRunning(false);
+          setError(err instanceof Error ? err.message : '示例加载失败。');
+        }
       }
     },
-    [engineState, applyNewSource]
+    [engineState, beginTransition, processNewBlob]
   );
 
   const handleConfirmCrop = useCallback(
     async (crop: CropRect) => {
       if (!sourceBlob || engineState.kind !== 'ready') return;
       const runId = ++runIdRef.current;
+      setResult(null);
+      setError(null);
+      setCopied(false);
+      setShowCandidate(false);
       setActiveCrop(crop);
       setIsCropping(false);
       setIsRunning(true);
@@ -279,6 +305,7 @@ export function App() {
     if (!sourceBlob || engineState.kind !== 'ready') return;
     const runId = ++runIdRef.current;
     revokeCroppedUrl();
+    setResult(null);
     setCroppedUrl(null);
     setActiveCrop(null);
     setIsCropping(false);
@@ -473,7 +500,6 @@ export function App() {
                       {STATUS_LABEL[result.status]}
                     </span>
                   )}
-                  {isRunning && <span className="spinner inline-spinner" aria-hidden="true" />}
                 </span>
                 {result?.status === 'ok' && (
                   <div className="pane-actions">

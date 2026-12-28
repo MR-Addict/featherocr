@@ -398,11 +398,6 @@ body {
   min-height: 204px;
 }
 
-.inline-spinner {
-  width: 11px;
-  height: 11px;
-}
-
 .result-badge {
   display: inline-flex;
   align-items: center;
