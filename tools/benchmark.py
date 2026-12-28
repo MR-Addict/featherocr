@@ -127,7 +127,7 @@ def freeze():
              ROOT/'train.jsonl', Path('src/reader.cpp'), Path('src/ctc.h'), Path('src/packed.h'),
              Path('train/hiertext.py'), Path('tools/benchmark.py'), Path('tools/evaluate.py'),
              WORKSPACE / 'featherocr-macos-arm64', WORKSPACE / 'featherocr-linux-arm64-musl']
-    paths.extend([Path('train/export.py'), Path('train/train.py'), Path('src/main.cpp'),
+    paths.extend([Path('train/export.py'), Path('src/main.cpp'),
                   Path('tools/device.py'), Path('tools/timer.c'), MODELS/'checkpoint.txt',
                   ROOT/((MODELS/'checkpoint.txt').read_text().strip()+'.pt'),
                   ROOT/'openwrt.json', ROOT/'be3600.json', ROOT/'calibration-rows.json'])

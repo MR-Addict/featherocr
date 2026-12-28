@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import re
 import shutil
 import subprocess
 
@@ -10,10 +11,18 @@ from build import ROOT, TARGETS, compress
 from fetch_model import ARCHIVE, archive, resolve, sha
 
 
+def project_version():
+    match = re.search(r'project\(FeatherOCR VERSION ([0-9.]+) LANGUAGES CXX\)',
+                      (ROOT/'CMakeLists.txt').read_text())
+    if not match:
+        raise ValueError('missing project version')
+    return match.group(1)
+
+
 def package(local=None, upx=False):
     manifest = json.loads((ROOT/'model/manifest.json').read_text())
     model = resolve(manifest, local)
-    version = manifest['version']
+    version = project_version()
     dest = ROOT / 'out/packages' / (version+'-upx' if upx else version)
     dest.mkdir(parents=True, exist_ok=True)
     checksums = []

@@ -128,70 +128,30 @@ def gelu_table():
 
 def generate(source, dest, arm, version):
     config = json.loads((source/'config.json').read_text())
-    if config.get('decoder') == 'visual':
-        threshold = config.get('threshold')
-        stretch = config.get('stretch', 1.0)
-        if (config.get('version') != version
-                or config.get('alphabet') != string.digits+string.ascii_letters
-                or config.get('input_width') != 224
-                or config.get('input_height') != 64
-                or (type(threshold) not in (int, float) or not math.isfinite(threshold)
-                    or not 0 < threshold < 1)
-                or (type(stretch) not in (int, float) or not math.isfinite(stretch)
-                    or not stretch > 0)):
-            raise ValueError('incompatible model configuration')
-        graph, weights = convert((source/'featherocr.param').read_text(),
-                                 (source/'featherocr.bin').read_bytes(), arm)
-        dest.mkdir(parents=True, exist_ok=True)
-        (dest/'threshold.h').write_text(f"constexpr double threshold = {threshold};\n")
-        with (dest/'weights.h').open('w') as f:
-            print('#define FEATHER_VISUAL_V07 1', file=f)
-            print(f"constexpr int input_width = {config['input_width']}, input_height = {config['input_height']};",file=f)
-            print(f'constexpr double input_stretch = {stretch};', file=f)
-            print(f'constexpr char alphabet[] = "{config["alphabet"]}";', file=f)
-            print('constexpr unsigned short gelu_table[] = {', file=f)
-            table = list(gelu_table())
-            for i in range(0,len(table),64):
-                print(','.join(map(str,table[i:i+64]))+',', file=f)
-            print('};', file=f)
-            print('constexpr char graph[] = R"NCNN(' + graph + ')NCNN";', file=f)
-            print('alignas(64) constexpr unsigned char weights[] = {', file=f)
-            for i in range(0,len(weights),64):
-                print(','.join(map(str, weights[i:i+64]))+',', file=f)
-            print('};', file=f)
-        return
-    words = json.loads((source/'vocabulary.json').read_text())
-    if (config['version'] != version or config['alphabet'] != string.digits+string.ascii_letters
-            or (config['input_width'], config['input_height']) != (192, 32)
-            or not 0 < config['threshold'] < 1):
+    threshold = config.get('threshold')
+    stretch = config.get('stretch', 1.0)
+    if (config.get('decoder') != 'visual'
+            or config.get('version') != version
+            or config.get('alphabet') != string.digits+string.ascii_letters
+            or config.get('input_width') != 224
+            or config.get('input_height') != 64
+            or (type(threshold) not in (int, float) or not math.isfinite(threshold)
+                or not 0 < threshold < 1)
+            or (type(stretch) not in (int, float) or not math.isfinite(stretch)
+                or not stretch > 0)):
         raise ValueError('incompatible model configuration')
-    sizes = {'reliability': 15, 'ranking': 15, 'joint': 3}
-    for key, size in sizes.items():
-        values = config.get(key)
-        if (not isinstance(values, list) or len(values) != size or
-                not all(type(v) in (int, float) and math.isfinite(v) for v in values)):
-            raise ValueError(f'invalid {key} coefficients')
     graph, weights = convert((source/'featherocr.param').read_text(),
                              (source/'featherocr.bin').read_bytes(), arm)
     dest.mkdir(parents=True, exist_ok=True)
-    (dest/'threshold.h').write_text(f"constexpr double threshold = {config['threshold']};\n")
+    (dest/'threshold.h').write_text(f"constexpr double threshold = {threshold};\n")
     with (dest/'weights.h').open('w') as f:
         print(f"constexpr int input_width = {config['input_width']}, input_height = {config['input_height']};",file=f)
-        print('#define FEATHER_SECOND_VIEW 1', file=f)
-        for key in sizes:
-            print(f'constexpr double {key}[] = {{' + ','.join(map(str, config[key])) + '};', file=f)
+        print(f'constexpr double input_stretch = {stretch};', file=f)
         print(f'constexpr char alphabet[] = "{config["alphabet"]}";', file=f)
         print('constexpr unsigned short gelu_table[] = {', file=f)
         table = list(gelu_table())
         for i in range(0,len(table),64):
             print(','.join(map(str,table[i:i+64]))+',', file=f)
-        print('};', file=f)
-        print('constexpr struct Entry { char text[13]; unsigned char count; } vocabulary[] = {', file=f)
-        for word, count in sorted(words.items()):
-            if not (word.isascii() and word.isalpha() and word.islower() and 2<=len(word)<=12
-                    and type(count) is int and 3<=count<=50):
-                raise ValueError('invalid vocabulary')
-            print(f'{{"{word}",{count}}},', file=f)
         print('};', file=f)
         print('constexpr char graph[] = R"NCNN(' + graph + ')NCNN";', file=f)
         print('alignas(64) constexpr unsigned char weights[] = {', file=f)

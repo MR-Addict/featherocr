@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(FeatherOCR VERSION 0.16.0 LANGUAGES CXX)
+project(FeatherOCR VERSION 0.16.1 LANGUAGES CXX)
 
 add_executable(featherocr src/main.cpp)
 target_compile_features(featherocr PRIVATE cxx_std_17)
@@ -42,12 +42,21 @@ if(FEATHER_MODEL)
     target_include_directories(featherocr BEFORE PRIVATE out/models)
   else()
     set(generated "${CMAKE_CURRENT_BINARY_DIR}/generated")
-    set(model_dir "${CMAKE_CURRENT_SOURCE_DIR}/out/models/${PROJECT_VERSION}")
+    execute_process(
+      COMMAND ${Python3_EXECUTABLE} -B -c "import json; print(json.load(open('model/manifest.json'))['version'])"
+      WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+      OUTPUT_VARIABLE model_version
+      OUTPUT_STRIP_TRAILING_WHITESPACE
+      RESULT_VARIABLE status)
+    if(NOT status EQUAL 0 OR NOT model_version MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+$")
+      message(FATAL_ERROR "Invalid model manifest version")
+    endif()
+    set(model_dir "${CMAKE_CURRENT_SOURCE_DIR}/out/models/${model_version}")
     if(FEATHER_MODEL_DIR)
       set(model_dir "${FEATHER_MODEL_DIR}")
       set(local_model --local "${model_dir}")
     endif()
-    set(fetch ${Python3_EXECUTABLE} -B tools/fetch_model.py --version ${PROJECT_VERSION} ${local_model})
+    set(fetch ${Python3_EXECUTABLE} -B tools/fetch_model.py --version ${model_version} ${local_model})
     execute_process(COMMAND ${fetch} WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" RESULT_VARIABLE status)
     if(NOT status EQUAL 0)
       message(FATAL_ERROR "Release model unavailable or invalid; check FEATHER_MODEL_DIR")
@@ -55,7 +64,7 @@ if(FEATHER_MODEL)
     add_custom_target(check_model COMMAND ${fetch} WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" VERBATIM)
     add_dependencies(featherocr check_model)
     add_custom_command(OUTPUT "${generated}/weights.h" "${generated}/threshold.h"
-      COMMAND ${Python3_EXECUTABLE} -B tools/embed.py "${model_dir}" "${generated}" ${arch} ${PROJECT_VERSION}
+      COMMAND ${Python3_EXECUTABLE} -B tools/embed.py "${model_dir}" "${generated}" ${arch} ${model_version}
       WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
       DEPENDS tools/embed.py model/manifest.json "${model_dir}/featherocr.param" "${model_dir}/featherocr.bin"
               "${model_dir}/config.json"

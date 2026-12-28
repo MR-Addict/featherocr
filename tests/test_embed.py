@@ -9,28 +9,7 @@ from tools.embed import convert, gelu_table, generate
 
 
 class EmbedTests(unittest.TestCase):
-    def test_calibration_is_embedded(self):
-        with tempfile.TemporaryDirectory(dir='out') as folder:
-            path = Path(folder)
-            config = dict(version='test',alphabet=string.digits+string.ascii_letters,
-                          input_width=192,input_height=32,threshold=.84,
-                          reliability=[0.]*15,ranking=[0.]*15,joint=[1.,2.,3.])
-            (path/'vocabulary.json').write_text('{"abc":4}')
-            (path/'featherocr.param').write_text('7767517\n2 2\nInput in0 0 1 in0\nSoftmax last 1 1 in0 out0\n')
-            (path/'featherocr.bin').write_bytes(b'')
-            (path/'config.json').write_text(json.dumps(config))
-            generate(path,path,True,'test')
-            header = (path/'weights.h').read_text()
-            self.assertIn('input_width = 192',header)
-            self.assertIn('FEATHER_SECOND_VIEW',header)
-            for bad in [dict(config,joint=[1.]),dict(config,ranking=[float('inf')]*15),
-                         dict(config,reliability=[0.]*14), dict(config,input_width=128),
-                         {k:v for k,v in config.items() if k!='ranking'}, dict(config,joint=None)]:
-                (path/'config.json').write_text(json.dumps(bad))
-                with self.assertRaises(ValueError):
-                    generate(path,path,True,'test')
-
-    def test_visual_v07_embed(self):
+    def test_visual_embed(self):
         with tempfile.TemporaryDirectory(dir='out') as folder:
             path = Path(folder)
             alphabet = string.digits+string.ascii_letters
@@ -41,23 +20,24 @@ class EmbedTests(unittest.TestCase):
             (path/'config.json').write_text(json.dumps(config))
             generate(path,path,True,'test')
             header = (path/'weights.h').read_text()
-            self.assertIn('#define FEATHER_VISUAL_V07 1', header)
             self.assertIn('input_width = 224', header)
             self.assertIn('input_height = 64', header)
             self.assertIn('input_stretch = 1.0;', header)
             self.assertIn(f'alphabet[] = "{alphabet}"', header)
             for symbol in ['gelu_table[]','graph[]','weights[]']:
                 self.assertIn(symbol, header)
+            self.assertNotIn('FEATHER_VISUAL_V07', header)
             self.assertNotIn('FEATHER_SECOND_VIEW', header)
             self.assertNotIn('vocabulary', header)
             self.assertIn('threshold', (path/'threshold.h').read_text())
             for bad in [dict(config,input_width=192), dict(config,input_height=48),
                         dict(config,threshold=0), dict(config,threshold=1),
                         dict(config,threshold=float('nan')), dict(config,alphabet='012'),
-                        dict(config,threshold='0.9'),
+                        dict(config,threshold='0.9'), dict(config,decoder='legacy'),
                         dict(config,stretch=0), dict(config,stretch=-1.5),
                         dict(config,stretch=float('nan')), dict(config,stretch=float('inf')),
                         dict(config,stretch='1.5'), dict(config,stretch=True),
+                        {k:v for k,v in config.items() if k!='decoder'},
                         {k:v for k,v in config.items() if k!='alphabet'},
                         {k:v for k,v in config.items() if k!='threshold'},
                         {k:v for k,v in config.items() if k!='input_width'},
@@ -67,7 +47,7 @@ class EmbedTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     generate(path,path,True,'test')
 
-    def test_visual_v07_h64_stretch_embed(self):
+    def test_visual_h64_stretch_embed(self):
         with tempfile.TemporaryDirectory(dir='out') as folder:
             path = Path(folder)
             alphabet = string.digits+string.ascii_letters
@@ -78,7 +58,6 @@ class EmbedTests(unittest.TestCase):
             (path/'config.json').write_text(json.dumps(config))
             generate(path,path,True,'test')
             header = (path/'weights.h').read_text()
-            self.assertIn('#define FEATHER_VISUAL_V07 1', header)
             self.assertIn('input_width = 224', header)
             self.assertIn('input_height = 64', header)
             self.assertIn('input_stretch = 1.5;', header)
@@ -114,4 +93,5 @@ class EmbedTests(unittest.TestCase):
         self.assertRegex(config['sha256'], r'^[0-9a-f]{64}$')
         self.assertIn('featherocr.onnx', config['files'])
         self.assertRegex(config['files']['featherocr.onnx'], r'^[0-9a-f]{64}$')
-        self.assertIn('VERSION '+config['version']+' ', Path('CMakeLists.txt').read_text())
+        self.assertRegex(Path('CMakeLists.txt').read_text(),
+                         r'project\(FeatherOCR VERSION [0-9]+\.[0-9]+\.[0-9]+ LANGUAGES CXX\)')
