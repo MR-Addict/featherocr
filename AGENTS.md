@@ -24,3 +24,4 @@
 - `python3 tools/package.py --upx` 单独生成压缩包目录 `out/packages/<版本>-upx/`。默认发布未压缩版，压缩版需重新验证进程启动耗时和内存。
 - 核对版本、输出差异、性能、SHA-256 和第三方许可。远程测试使用临时目录，完成后清理。
 - 仅在用户明确要求时提交、推送、创建标签或发布 Release。
+- 发布顺序：本地提交后先仅推送标签 `v<版本>` 并创建 GitHub Release 上传全部资产，用 `curl -fsIL` 校验 `model/manifest.json` 中 `url` 返回 HTTP 200 后，再推送 `main`（避免 `main` 指向尚未发布的模型导致 CI / Pages 404，也无需加 `[skip ci]`）。
