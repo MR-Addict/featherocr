@@ -1515,3 +1515,31 @@ Filtered, deduplicated and converted to grayscale; images not included.
 ## Web 示例图片
 
 网页静态资源中包含的示例裁剪图来自 `7SEG_OCR`（MIT）、`IIIT5K_OCR`（MIT）、`UFPR-AMR` 机械仪表数据与 `ICDAR 2015` 场景数据；验证码示例由项目评估脚本基于 SIL OFL 1.1 训练字体合成，模糊示例由现有示例图处理生成。字体文件不随网页分发。
+
+## v0.18.0 离线训练教师模型与公开数据补充
+
+以下教师模型与数据集仅用于离线训练（教师模型仅用于离线知识蒸馏，生成离线蒸馏缓存），均不随可执行文件或模型包分发；训练图片及标签同样不随程序或模型包分发。
+
+### 离线训练教师模型（不随程序/模型包分发）
+
+| 教师模型 | 固定 revision | 许可证 | 用途 |
+|---|---|---|---|
+| [baudm/parseq-small](https://huggingface.co/baudm/parseq-small) | `a1526c3d63740e460153987f9aaf6b86aa199dc1` | Apache-2.0 | 真实场景/自然文字离线蒸馏教师（仅训练期使用，不随程序或模型包分发） |
+| [PaddlePaddle/PP-OCRv5_server_rec_onnx](https://huggingface.co/PaddlePaddle/PP-OCRv5_server_rec_onnx) | `b70df217f4fd99d14f970bad092cebe7d74cc4d1` | Apache-2.0 | 离线教师能力评估（仅训练期使用，不随程序或模型包分发） |
+| [PaddlePaddle/PP-OCRv6_medium_rec_onnx](https://huggingface.co/PaddlePaddle/PP-OCRv6_medium_rec_onnx) | `50c7eacafc52fa7bcf4194e8cd08e46f8558504b` | Apache-2.0 | 既有离线蒸馏教师（仅训练期使用，不随程序或模型包分发） |
+
+### 新增公开训练数据集（仅用于离线训练，不随程序/模型包分发）
+
+| 数据集 | 固定 revision/commit | 许可证 | 许可链接 | 使用范围 |
+|---|---|---|---|---|
+| `szili2011/captcha-ocr-dataset` | `1367fd8d544f0d51dcec9c75497329fc7e53be12` | Apache-2.0 | https://huggingface.co/datasets/szili2011/captcha-ocr-dataset/blob/1367fd8d544f0d51dcec9c75497329fc7e53be12/README.md | 补充 48,386 张训练样本（延续 v0.13 来源） |
+| `AvinashRicky/CaptchaOCR-500K` | `3712f65b8c6c252fa4f2c6745630c7d7b5bf630d` | MIT | https://huggingface.co/datasets/AvinashRicky/CaptchaOCR-500K/blob/3712f65b8c6c252fa4f2c6745630c7d7b5bf630d/README.md | `validation` + `test` 共 25,000 张训练样本 |
+| `lumasik/captcha-25k` | `716a060a0628633cb9e07153932ca739a9fe5b20` | MIT | https://huggingface.co/datasets/lumasik/captcha-25k/blob/716a060a0628633cb9e07153932ca739a9fe5b20/README.md | `train` 25,000 张训练样本 |
+| `Tuna0000/gib-captcha-labeled` | `03a4facf0ba2ac71a16a64c2e74718ead976d604` | Apache-2.0 | https://huggingface.co/datasets/Tuna0000/gib-captcha-labeled/blob/03a4facf0ba2ac71a16a64c2e74718ead976d604/README.md | `train` 4,086 张训练样本 |
+| `muddokon/outlined-text-captcha` | `6c6a6a6911ae5b3a288378497cb9139e430dee7b` | MIT | https://huggingface.co/datasets/muddokon/outlined-text-captcha/blob/6c6a6a6911ae5b3a288378497cb9139e430dee7b/README.md | `train`/`validation`/`test` 共 1,100 张训练样本 |
+| `MiXaiLL76/IIIT5K_OCR` | `d0a25a5bd51d121ae00ac59bfbabdc15381bd9f5` | MIT | https://huggingface.co/datasets/MiXaiLL76/IIIT5K_OCR/blob/d0a25a5bd51d121ae00ac59bfbabdc15381bd9f5/README.md | `train`/`test` 共 4,826 张训练样本 |
+| `MiXaiLL76/ICDAR2013_OCR` | `0aa59375d04b7d43feed15e3c66d6f4afefdee70` | MIT | https://huggingface.co/datasets/MiXaiLL76/ICDAR2013_OCR/blob/0aa59375d04b7d43feed15e3c66d6f4afefdee70/README.md | `train`/`test` 共 1,695 张训练样本 |
+| `MiXaiLL76/ICDAR2015_OCR` | `7993b8bd9e20756684c97d539f0043923793b1b5` | MIT | https://huggingface.co/datasets/MiXaiLL76/ICDAR2015_OCR/blob/7993b8bd9e20756684c97d539f0043923793b1b5/README.md | `train`/`test` 共 5,977 张训练样本 |
+| `MiXaiLL76/SVHN_OCR` | `c80ebd592fb54b0cc53bd48f687fe80a3bf31672` | MIT | https://huggingface.co/datasets/MiXaiLL76/SVHN_OCR/blob/c80ebd592fb54b0cc53bd48f687fe80a3bf31672/README.md | `train`/`test` 共 10,000 张训练样本 |
+
+以上新增公开训练数据按来源去重后合计 126,070 张（验证码 103,572 张、场景文字 22,498 张），均完成标签格式与 62/62 字符集覆盖校验。
