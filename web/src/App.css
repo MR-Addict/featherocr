@@ -209,7 +209,7 @@ body {
 
 .dropzone.disabled {
   opacity: 0.75;
-  cursor: wait;
+  cursor: not-allowed;
   pointer-events: none;
 }
 
@@ -610,7 +610,7 @@ body {
 
 .sample-card:disabled {
   opacity: 0.5;
-  cursor: wait;
+  cursor: not-allowed;
 }
 
 .sample-thumb {

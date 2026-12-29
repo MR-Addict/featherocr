@@ -13,12 +13,14 @@
 - 不整体删除 `out/`。清理前确认文件可以重建。
 - `model/` 只追踪 `manifest.json`，包含版本、固定下载地址和 SHA-256。禁止提交模型、二进制和构建产物。
 - 默认校验 `out/models/<版本>/` 缓存，或用 `-DFEATHER_MODEL_DIR=...` 指定本地模型。训练导出用 `-DFEATHER_TRAINING=ON`。
+- 远程 GPU 训练与缓存统一放在非主目录隔离路径（不写 `$HOME`），不向 GPU 同步 `out/blind/`；详见 `train/README.md`。
 - README 面向用户。开发过程、实验记录和本地环境信息不进入项目文档。
 
 ## 验证与交付
 
 - 保留必要的回归测试。提交前运行 `ctest --test-dir out/build --output-on-failure`。
 - 训练、开发、校准和盲测按来源照片隔离。盲测前冻结模型和阈值，不根据盲测结果调参。
+- 新引入教师蒸馏前须先在 `dev` 集实测教师准确率，按优势域门控使用。
 - 模型更新时从同一份资源重建全部目标，在 Mac、两台 OpenWrt 路由器和 AMD64 Linux 上验证。
 - `python3 tools/build.py all` 构建三个平台；`python3 tools/package.py` 生成 `out/packages/<版本>/`。正式模型、程序、声明及校验值通过 GitHub Releases 分发。
 - `python3 tools/package.py --upx` 单独生成压缩包目录 `out/packages/<版本>-upx/`。默认发布未压缩版，压缩版需重新验证进程启动耗时和内存。

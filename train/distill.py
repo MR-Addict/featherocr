@@ -29,6 +29,67 @@ REAL_SOURCES = frozenset({
     'iiit5k',
 })
 
+# Real natural/scene sources eligible for autoregressive external teachers (e.g. PARSeq).
+REAL_SCENE_SOURCES = frozenset({
+    'hiertext',
+    'textocr',
+    'real_natural',
+    'iiit5k',
+    'iiit5k_scene',
+    'icdar13_scene',
+    'icdar15_scene',
+})
+
+# All FeatherOCR training domains eligible for an in-domain CTC teacher.
+IN_DOMAIN_SOURCES = frozenset({
+    'real_scene',
+    'hiertext',
+    'textocr',
+    'real_natural',
+    'real_meter',
+    'industrial',
+    'seg7',
+    'iiit5k',
+    'iiit5k_scene',
+    'icdar13_scene',
+    'icdar15_scene',
+    'svhn_scene',
+    'meter',
+    'captcha',
+    'synth',
+    'nathmen',
+    'szili',
+    'szili_extra',
+    'sloth',
+    'captchaocr500k',
+    'lumasik_captcha25k',
+    'gib_captcha',
+    'outlined_captcha',
+})
+
+_FORBIDDEN_MANIFEST_TOKENS = (
+    'blind',
+    'hansda',
+    'mianxu',
+    'captcha_ext_eval',
+    'ext_cal',
+    'real_dev',
+    'real-dev',
+    'real_cal',
+    'real-cal',
+    '7seg_dev',
+    'synth_dev',
+    'captcha_eval',
+)
+
+# Standard 94-character PARSeq charset (index 0 is EOS in logits).
+PARSEQ_CHARSET = (
+    string.digits
+    + string.ascii_lowercase
+    + string.ascii_uppercase
+    + string.punctuation
+)
+
 
 def _normalize_rows(probs: Tensor) -> Tensor:
     """Clamp negative values, normalize rows to 1 and use uniform for all-zero rows."""
@@ -381,3 +442,136 @@ def teacher_gate_weights(
             weight = mismatch_weight
         weights.append(float(weight))
     return torch.tensor(weights, dtype=torch.float32)
+
+
+def parse_source_weights(spec: str | None) -> dict[str, float]:
+    """Parse ``source=weight,...`` specifications into a non-negative dict."""
+    if spec is None:
+        return {}
+    text = str(spec).strip()
+    if not text:
+        return {}
+    weights: dict[str, float] = {}
+    for entry in text.split(','):
+        part = entry.strip()
+        if not part:
+            continue
+        if '=' not in part:
+            raise ValueError(f'invalid source weight entry {part!r}; expected key=value')
+        key, raw_val = part.split('=', 1)
+        key = key.strip().lower()
+        if not key:
+            raise ValueError(f'empty source key in {part!r}')
+        val = float(raw_val.strip())
+        if val < 0:
+            raise ValueError(f'source weight for {key!r} must be non-negative, got {val}')
+        weights[key] = val
+    if not weights:
+        raise ValueError('source weight specification produced no entries')
+    return weights
+
+
+def assert_safe_manifest_path(path: object) -> None:
+    """Reject paths that appear to reference blind, dev, or calibration splits."""
+    low = str(path).strip().lower().replace('\\', '/')
+    if not low:
+        return
+    for token in _FORBIDDEN_MANIFEST_TOKENS:
+        if token in low:
+            raise ValueError(f'forbidden blind/dev/cal path token {token!r} in {path!r}')
+
+
+def parseq_project_probs(logits: Tensor, target_steps: int = 28) -> Tensor:
+    """Project PARSeq ``[B, L, 95]`` or ``[L, 95]`` logits to 63 FeatherOCR classes.
+
+    PARSeq class ``0`` is EOS (mapped to CTC blank ``0``) and classes ``1..62``
+    follow ``0-9a-zA-Z``. Positions strictly after the first predicted EOS are
+    forced to deterministic blank before aligning time length to ``target_steps``.
+    """
+    if not isinstance(logits, Tensor):
+        raise TypeError('logits must be a torch.Tensor')
+    if logits.ndim not in (2, 3):
+        raise ValueError('logits must have shape [B, L, 95] or [L, 95]')
+    if logits.shape[-1] < NUM_CLASSES:
+        raise ValueError(f'PARSeq logits must have at least {NUM_CLASSES} classes')
+
+    unbatched = logits.ndim == 2
+    work = logits.unsqueeze(0) if unbatched else logits
+    full_probs = F.softmax(work.float(), dim=-1)
+    # Build index order [0 (EOS->blank)] + [1..62 (0-9a-zA-Z)] from PARSEQ_CHARSET.
+    order = [0] + [PARSEQ_CHARSET.index(ch) + 1 for ch in ALPHABET]
+    projected = _normalize_rows(
+        full_probs.index_select(-1, torch.tensor(order, dtype=torch.long, device=work.device)))
+
+    eos_mask = work.argmax(dim=-1).eq(0)
+    # Positions strictly after the first EOS become deterministic blank.
+    after_eos = torch.cumsum(eos_mask.to(torch.long), dim=-1) > eos_mask.to(torch.long)
+    if bool(after_eos.any()):
+        blank_row = torch.zeros(NUM_CLASSES, dtype=projected.dtype, device=projected.device)
+        blank_row[0] = 1.0
+        projected = torch.where(after_eos.unsqueeze(-1), blank_row, projected)
+
+    aligned = align_sequence_length(projected, target_steps)
+    return aligned.squeeze(0) if unbatched else aligned
+
+
+def dual_teacher_kd_loss(
+    student_logits: Tensor,
+    sources: Sequence[str],
+    *,
+    real_probs: Tensor | None = None,
+    real_mask: Tensor | None = None,
+    real_weight: float = 0.0,
+    in_domain_probs: Tensor | None = None,
+    in_domain_mask: Tensor | None = None,
+    in_domain_weight: float = 0.0,
+    temperature: float = 2.0,
+    blank_weight: float = 0.5,
+) -> tuple[Tensor, Tensor, Tensor]:
+    """Compute domain-gated dual-teacher alignment-free KD loss in float32.
+
+    The real-scene teacher (e.g. PARSeq) is masked strictly to
+    ``REAL_SCENE_SOURCES``; the in-domain CTC teacher is masked to
+    ``IN_DOMAIN_SOURCES``. Returns ``(total_weighted, real_loss, in_domain_loss)``.
+    """
+    logits_f32 = student_logits.float()
+    zero = logits_f32.new_zeros(())
+    device = logits_f32.device
+    src_norm = [str(s).strip().lower() for s in sources]
+
+    real_loss = zero
+    if real_probs is not None and real_mask is not None and real_weight > 0:
+        domain_gate = torch.tensor(
+            [1.0 if s in REAL_SCENE_SOURCES else 0.0 for s in src_norm],
+            dtype=torch.float32,
+            device=device,
+        )
+        eff_mask = real_mask.to(device=device, dtype=torch.float32).clamp_min(0) * domain_gate
+        if bool((eff_mask > 0).any()):
+            real_loss = collapsed_char_kl_loss(
+                logits_f32,
+                real_probs.to(device=device, dtype=torch.float32),
+                temperature=temperature,
+                mask=eff_mask,
+                blank_weight=blank_weight,
+            )
+
+    in_domain_loss = zero
+    if in_domain_probs is not None and in_domain_mask is not None and in_domain_weight > 0:
+        domain_gate = torch.tensor(
+            [1.0 if s in IN_DOMAIN_SOURCES else 0.0 for s in src_norm],
+            dtype=torch.float32,
+            device=device,
+        )
+        eff_mask = in_domain_mask.to(device=device, dtype=torch.float32).clamp_min(0) * domain_gate
+        if bool((eff_mask > 0).any()):
+            in_domain_loss = collapsed_char_kl_loss(
+                logits_f32,
+                in_domain_probs.to(device=device, dtype=torch.float32),
+                temperature=temperature,
+                mask=eff_mask,
+                blank_weight=blank_weight,
+            )
+
+    total = float(real_weight) * real_loss + float(in_domain_weight) * in_domain_loss
+    return total, real_loss, in_domain_loss
