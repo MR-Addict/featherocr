@@ -5,13 +5,24 @@ import { SampleGallery } from './components/SampleGallery';
 import { loadOcrEngine, type OcrEngine } from '@featherocr/common/ocr/engine';
 import { cropImageBlob, trimImageBlob } from '@featherocr/common/ocr/image';
 import type { CropRect, OcrResult } from '@featherocr/common/ocr/types';
-import { getWebMessages, useLocale } from './i18n';
+import { getWebMessages, useLocale, type WebMessages } from './i18n';
 import type { SampleItem } from './samples';
+
+type UiError =
+  | { kind: 'key'; key: 'loadFailed' | 'recognizeFailed' | 'unsupportedFormat' | 'sampleLoadFailed' | 'cropFailed' }
+  | { kind: 'sampleStatus'; status: number }
+  | { kind: 'raw'; message: string };
+
+function formatUiError(err: UiError, msg: WebMessages): string {
+  if (err.kind === 'raw') return err.message;
+  if (err.kind === 'sampleStatus') return msg.sampleLoadStatus(err.status);
+  return msg[err.key];
+}
 
 type EngineState =
   | { kind: 'loading' }
   | { kind: 'ready'; engine: OcrEngine }
-  | { kind: 'error'; message: string };
+  | { kind: 'error'; error: UiError };
 
 const ACCEPTED_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
 
@@ -117,7 +128,7 @@ export function App() {
   const [activeLabel, setActiveLabel] = useState<string>('');
   const [activeSampleId, setActiveSampleId] = useState<string | null>(null);
   const [result, setResult] = useState<OcrResult | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<UiError | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [isRunning, setIsRunning] = useState(false);
   const [showCandidate, setShowCandidate] = useState(false);
@@ -151,7 +162,7 @@ export function App() {
         if (!cancelled) {
           setEngineState({
             kind: 'error',
-            message: err instanceof Error ? err.message : msg.loadFailed,
+            error: err instanceof Error ? { kind: 'raw', message: err.message } : { kind: 'key', key: 'loadFailed' },
           });
         }
       });
@@ -177,7 +188,7 @@ export function App() {
       } catch (err) {
         if (runId === runIdRef.current) {
           setResult(null);
-          setError(err instanceof Error ? err.message : msg.recognizeFailed);
+          setError(err instanceof Error ? { kind: 'raw', message: err.message } : { kind: 'key', key: 'recognizeFailed' });
         }
       } finally {
         if (runId === runIdRef.current) {
@@ -227,7 +238,7 @@ export function App() {
         if (runId === runIdRef.current) {
           setResult(null);
           setIsRunning(false);
-          setError(err instanceof Error ? err.message : msg.recognizeFailed);
+          setError(err instanceof Error ? { kind: 'raw', message: err.message } : { kind: 'key', key: 'recognizeFailed' });
         }
         return;
       }
@@ -251,7 +262,7 @@ export function App() {
     (file: File) => {
       if (engineState.kind !== 'ready') return;
       if (!ACCEPTED_IMAGE_TYPES.has(file.type)) {
-        setError(msg.unsupportedFormat);
+        setError({ kind: 'key', key: 'unsupportedFormat' });
         return;
       }
       const previewUrl = URL.createObjectURL(file);
@@ -267,7 +278,13 @@ export function App() {
       const runId = beginTransition(sample.url, false, sample.title, sample.id);
       try {
         const res = await fetch(sample.url);
-        if (!res.ok) throw new Error(`示例加载失败 (${res.status})`);
+        if (!res.ok) {
+          if (runId === runIdRef.current) {
+            setIsRunning(false);
+            setError({ kind: 'sampleStatus', status: res.status });
+          }
+          return;
+        }
         const blob = await res.blob();
         if (runId !== runIdRef.current) return;
         const typed = blob.type ? blob : new Blob([blob], { type: 'image/png' });
@@ -275,7 +292,7 @@ export function App() {
       } catch (err) {
         if (runId === runIdRef.current) {
           setIsRunning(false);
-          setError(err instanceof Error ? err.message : msg.sampleLoadFailed);
+          setError(err instanceof Error ? { kind: 'raw', message: err.message } : { kind: 'key', key: 'sampleLoadFailed' });
         }
       }
     },
@@ -304,7 +321,7 @@ export function App() {
       } catch (err) {
         if (runId === runIdRef.current) {
           setIsRunning(false);
-          setError(err instanceof Error ? err.message : msg.cropFailed);
+          setError(err instanceof Error ? { kind: 'raw', message: err.message } : { kind: 'key', key: 'cropFailed' });
         }
       }
     },
@@ -379,7 +396,7 @@ export function App() {
 
       <main className="main">
         {engineState.kind === 'error' && (
-          <div className="error-box">{engineState.message}</div>
+          <div className="error-box">{formatUiError(engineState.error, msg)}</div>
         )}
 
         <section className={`workspace ${hasContent ? 'has-result' : ''}`}>
@@ -528,7 +545,7 @@ export function App() {
                 )}
               </div>
 
-              {error && <div className="error-box">{error}</div>}
+              {error && <div className="error-box">{formatUiError(error, msg)}</div>}
 
               {!result && isRunning && (
                 <div className="result-body is-running">

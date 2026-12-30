@@ -17,7 +17,7 @@ export type WorkerRequest =
 export type WorkerResponse =
   | { type: 'STATUS'; state: 'loading' | 'ready'; modelVersion?: string; threshold?: number }
   | { type: 'RESULT'; id: string; result: OcrResult }
-  | { type: 'ERROR'; id?: string; error: string }
+  | { type: 'ERROR'; id?: string; error: string; errorKey?: string }
   | { type: 'DISPOSED' };
 
 const ctx = self as unknown as DedicatedWorkerGlobalScope;
@@ -84,7 +84,8 @@ ctx.onmessage = async (event: MessageEvent<WorkerRequest>) => {
     ctx.postMessage({
       type: 'ERROR',
       id: msg.id,
-      error: err instanceof Error ? err.message : '离线 OCR 推理失败',
+      error: err instanceof Error ? err.message : 'Offline OCR inference failed',
+      errorKey: err instanceof Error ? undefined : 'errInferenceFailed',
     } satisfies WorkerResponse);
   }
 };

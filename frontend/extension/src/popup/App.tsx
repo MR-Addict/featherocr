@@ -75,11 +75,11 @@ function CloseIcon() {
   );
 }
 
-export function App() {
+export function App({ initialSettings = DEFAULT_SETTINGS }: { initialSettings?: ExtensionSettings }) {
   const [view, setView] = useState<PopupView>('main');
   const [tabId, setTabId] = useState<number | null>(null);
   const [origin, setOrigin] = useState<string | null>(null);
-  const [settings, setSettings] = useState<ExtensionSettings>(DEFAULT_SETTINGS);
+  const [settings, setSettings] = useState<ExtensionSettings>(initialSettings);
   const [status, setStatus] = useState<EngineStatus>({ state: 'unloaded', queueLength: 0 });
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -171,6 +171,10 @@ export function App() {
 
   const removeIgnored = async (target: string) => {
     const next = await setOriginIgnored(target, false);
+    const term = siteFilter.trim().toLowerCase();
+    if (term && !next.ignoredOrigins.some((item) => item.toLowerCase().includes(term))) {
+      setSiteFilter('');
+    }
     applySettingsState(next);
   };
 
@@ -216,6 +220,9 @@ export function App() {
     if (status.state === 'error') return status.lastError || t('statusError');
     if (status.lastElapsedMs !== undefined) {
       const ms = status.lastElapsedMs.toFixed(0);
+      if (status.filledCount && status.filledCount > 1) {
+        return t('statusLastMulti', [String(status.filledCount), ms]);
+      }
       return status.lastText
         ? t('statusLastWithText', [status.lastText, ms])
         : t('statusLastMs', ms);
@@ -240,6 +247,7 @@ export function App() {
               title={t('backBtn')}
               onClick={() => {
                 setSiteError(null);
+                setSiteFilter('');
                 setView('main');
               }}
             >

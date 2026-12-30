@@ -73,6 +73,7 @@ export interface WebMessages {
   recognizeFailed: string;
   unsupportedFormat: string;
   sampleLoadFailed: string;
+  sampleLoadStatus: (status: number) => string;
   cropFailed: string;
   uploadAria: string;
   cropPreview: string;
@@ -117,6 +118,7 @@ export interface WebMessages {
   privacyUpdated: string;
   privacyIntro: string;
   privacySections: Array<{ heading: string; body?: string; items?: Array<{ code?: string; text: string }> }>;
+  privacyContactHeading: string;
   privacyContactPrefix: string;
   privacyContactMiddle: string;
 }
@@ -127,6 +129,7 @@ const ZH: WebMessages = {
   recognizeFailed: '识别失败，请检查图片格式。',
   unsupportedFormat: '仅支持 PNG、JPEG 和 WebP 图片格式。',
   sampleLoadFailed: '示例加载失败。',
+  sampleLoadStatus: (status) => `示例加载失败 (${status})`,
   cropFailed: '裁剪失败。',
   uploadAria: '上传、拖拽或粘贴图片',
   cropPreview: '裁剪预览',
@@ -226,6 +229,7 @@ const ZH: WebMessages = {
       ],
     },
   ],
+  privacyContactHeading: '4. 联系方式',
   privacyContactPrefix: '如对本隐私政策或 FeatherOCR 有任何疑问，请发送邮件至 ',
   privacyContactMiddle: '，或访问开源仓库 ',
 };
@@ -236,6 +240,7 @@ const EN: WebMessages = {
   recognizeFailed: 'Recognition failed. Please check the image format.',
   unsupportedFormat: 'Only PNG, JPEG, and WebP images are supported.',
   sampleLoadFailed: 'Failed to load sample image.',
+  sampleLoadStatus: (status) => `Failed to load sample (${status})`,
   cropFailed: 'Failed to crop image.',
   uploadAria: 'Upload, drop, or paste an image',
   cropPreview: 'Cropped',
@@ -335,6 +340,7 @@ const EN: WebMessages = {
       ],
     },
   ],
+  privacyContactHeading: '4. Contact',
   privacyContactPrefix: 'If you have any questions, please email ',
   privacyContactMiddle: ' or visit the repository at ',
 };

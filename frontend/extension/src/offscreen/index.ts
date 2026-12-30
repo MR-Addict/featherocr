@@ -28,7 +28,7 @@ let pumping = false;
 function dataUrlToBuffer(dataUrl: string): { buffer: ArrayBuffer; mimeType: string } {
   const comma = dataUrl.indexOf(',');
   if (comma === -1) {
-    throw new Error('无效的图像 Data URL。');
+    throw Object.assign(new Error('Invalid image data URL'), { errorKey: 'errInvalidDataUrl' });
   }
   const header = dataUrl.slice(0, comma);
   const body = dataUrl.slice(comma + 1);
@@ -78,18 +78,22 @@ function getOrCreateWorker(): Worker {
       if (activeTask && (!data.id || activeTask.id === data.id)) {
         const done = activeTask;
         activeTask = null;
-        done.resolve({ ok: false, error: data.error });
+        done.resolve({ ok: false, error: data.error, errorKey: data.errorKey });
         void pumpQueue();
       }
     }
   };
   worker.onerror = (err) => {
     status.state = 'error';
-    status.lastError = err.message || 'OCR Worker 异常退出';
+    status.lastError = err.message || 'OCR worker exited unexpectedly';
     if (activeTask) {
       const done = activeTask;
       activeTask = null;
-      done.resolve({ ok: false, error: status.lastError });
+      done.resolve({
+        ok: false,
+        error: status.lastError,
+        errorKey: err.message ? undefined : 'errWorkerExited',
+      });
     }
     worker?.terminate();
     worker = null;
@@ -137,29 +141,50 @@ async function pumpQueue(): Promise<void> {
     try {
       payload = dataUrlToBuffer(next.msg.dataUrl);
     } catch (err) {
+      const errorKey =
+        err && typeof err === 'object' && 'errorKey' in err && typeof err.errorKey === 'string'
+          ? err.errorKey
+          : err instanceof Error
+            ? undefined
+            : 'errImageParseFailed';
       next.resolve({
         ok: false,
-        error: err instanceof Error ? err.message : '图像数据解析失败',
+        error: err instanceof Error ? err.message : 'Failed to parse image data',
+        errorKey,
       });
       status.queueLength = queue.length;
       if (queue.length > 0) void pumpQueue();
       return;
     }
 
-    const activeWorker = getOrCreateWorker();
-    activeTask = { id: next.msg.requestId, resolve: next.resolve };
-    activeWorker.postMessage(
-      {
-        type: 'RUN',
-        id: next.msg.requestId,
-        buffer: payload.buffer,
-        mimeType: payload.mimeType,
-        wasmPaths: next.msg.wasmPaths,
-        configUrl: next.msg.configUrl,
-        modelUrl: next.msg.modelUrl,
-      } satisfies WorkerRequest,
-      [payload.buffer]
-    );
+    try {
+      const activeWorker = getOrCreateWorker();
+      activeTask = { id: next.msg.requestId, resolve: next.resolve };
+      activeWorker.postMessage(
+        {
+          type: 'RUN',
+          id: next.msg.requestId,
+          buffer: payload.buffer,
+          mimeType: payload.mimeType,
+          wasmPaths: next.msg.wasmPaths,
+          configUrl: next.msg.configUrl,
+          modelUrl: next.msg.modelUrl,
+        } satisfies WorkerRequest,
+        [payload.buffer]
+      );
+    } catch (err) {
+      activeTask = null;
+      const message = err instanceof Error ? err.message : 'OCR worker exited unexpectedly';
+      status.state = 'error';
+      status.lastError = message;
+      status.queueLength = queue.length;
+      next.resolve({
+        ok: false,
+        error: message,
+        errorKey: err instanceof Error ? undefined : 'errWorkerExited',
+      });
+      if (queue.length > 0) void pumpQueue();
+    }
   } finally {
     pumping = false;
   }
@@ -168,12 +193,12 @@ async function pumpQueue(): Promise<void> {
 async function disposeWorker(): Promise<void> {
   while (queue.length > 0) {
     const dropped = queue.shift()!;
-    dropped.resolve({ ok: false, error: '引擎已释放，请重试。' });
+    dropped.resolve({ ok: false, error: 'Engine released, please try again', errorKey: 'errEngineDisposed' });
   }
   if (activeTask) {
     const done = activeTask;
     activeTask = null;
-    done.resolve({ ok: false, error: '引擎已释放，请重试。' });
+    done.resolve({ ok: false, error: 'Engine released, please try again', errorKey: 'errEngineDisposed' });
   }
   if (worker) {
     const current = worker;

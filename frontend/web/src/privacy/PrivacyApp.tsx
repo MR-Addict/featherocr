@@ -50,7 +50,7 @@ export function PrivacyApp() {
         ))}
 
         <section>
-          <h2>{locale === 'zh_CN' ? '4. 联系方式' : '4. Contact'}</h2>
+          <h2>{msg.privacyContactHeading}</h2>
           <p className="privacy-text">
             {msg.privacyContactPrefix}
             <a href="mailto:MR-Addict@qq.com">MR-Addict@qq.com</a>

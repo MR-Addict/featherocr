@@ -8,6 +8,7 @@ export interface EngineStatus {
   threshold?: number;
   lastElapsedMs?: number;
   lastText?: string;
+  filledCount?: number;
   lastError?: string;
   queueLength: number;
 }
@@ -85,4 +86,4 @@ export interface ContentCommandMessage {
 
 export type RecognizeResponse =
   | { ok: true; result: OcrResult; stale?: boolean }
-  | { ok: false; error: string };
+  | { ok: false; error: string; errorKey?: string };

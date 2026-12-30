@@ -1,10 +1,11 @@
-import { t } from '../shared/i18n.ts';
+import { setActiveLocale, t } from '../shared/i18n.ts';
 import type {
   EngineStatus,
   OffscreenRequest,
   RecognizeResponse,
   RuntimeRequest,
 } from '../shared/messages.ts';
+import { loadSettings, STORAGE_KEY } from '../shared/settings.ts';
 
 const OFFSCREEN_PATH = 'offscreen.html';
 const IDLE_ALARM_NAME = 'featherocr-idle-release';
@@ -16,11 +17,23 @@ interface TabLastResult {
   origin: string;
   elapsedMs: number;
   text: string;
+  dedupKeys: Set<string>;
 }
 
 let creatingOffscreen: Promise<void> | null = null;
 let lastStatus: EngineStatus = { state: 'unloaded', queueLength: 0 };
 const lastResultByTab = new Map<number, TabLastResult>();
+
+void loadSettings()
+  .then((loaded) => setActiveLocale(loaded.locale))
+  .catch(() => {});
+
+chrome.storage.onChanged.addListener((changes, areaName) => {
+  if (areaName !== 'local' || !changes[STORAGE_KEY]) return;
+  void loadSettings()
+    .then((loaded) => setActiveLocale(loaded.locale))
+    .catch(() => {});
+});
 
 async function hasOffscreenDocument(): Promise<boolean> {
   if (typeof chrome.runtime.getContexts === 'function') {
@@ -138,14 +151,24 @@ async function handleRecognize(
         lastError: undefined,
       };
       if (senderTabId !== undefined && senderOrigin) {
+        const existing = lastResultByTab.get(senderTabId);
+        const dedupKeys =
+          existing && existing.origin === senderOrigin ? existing.dedupKeys : new Set<string>();
+        if (resp.result.text) {
+          dedupKeys.add(req.dedupKey);
+        }
         lastResultByTab.set(senderTabId, {
           origin: senderOrigin,
           elapsedMs: resp.result.elapsedMs,
           text: resp.result.text || resp.result.candidate || '',
+          dedupKeys,
         });
       }
     } else if (!resp.ok) {
-      lastStatus = { ...lastStatus, lastError: resp.error };
+      const localized = resp.errorKey ? t(resp.errorKey) : resp.error;
+      lastStatus = { ...lastStatus, lastError: localized };
+      await scheduleIdleRelease();
+      return { ok: false, error: localized, errorKey: resp.errorKey };
     }
 
     await scheduleIdleRelease();
@@ -189,6 +212,7 @@ async function getEngineStatus(tabId?: number, origin?: string): Promise<EngineS
   if (tabResult && origin && tabResult.origin === origin) {
     base.lastElapsedMs = tabResult.elapsedMs;
     base.lastText = tabResult.text;
+    base.filledCount = tabResult.dedupKeys.size;
   }
   return base;
 }
@@ -275,7 +299,7 @@ chrome.runtime.onMessage.addListener((raw: RuntimeRequest, sender, sendResponse)
         .catch((err) =>
           sendResponse({
             ok: false,
-            error: err instanceof Error ? err.message : '图片拉取失败',
+            error: err instanceof Error ? err.message : t('errFetchFailed'),
           })
         );
       return true;

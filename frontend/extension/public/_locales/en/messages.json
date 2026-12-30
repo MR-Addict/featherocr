@@ -140,6 +140,35 @@
       }
     }
   },
+  "errFetchFailed": {
+    "message": "Failed to fetch image"
+  },
+  "errInvalidDataUrl": {
+    "message": "Invalid image data URL"
+  },
+  "errImageParseFailed": {
+    "message": "Failed to parse image data"
+  },
+  "errWorkerExited": {
+    "message": "OCR worker exited unexpectedly"
+  },
+  "errEngineDisposed": {
+    "message": "Engine released, please try again"
+  },
+  "errInferenceFailed": {
+    "message": "Offline OCR inference failed"
+  },
+  "statusLastMulti": {
+    "message": "Filled $COUNT$ · $MS$ ms",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "ms": {
+        "content": "$2"
+      }
+    }
+  },
   "errImageTooLarge": {
     "message": "Image exceeds 2 MiB limit"
   },

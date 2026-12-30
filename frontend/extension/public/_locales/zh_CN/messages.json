@@ -140,6 +140,35 @@
       }
     }
   },
+  "errFetchFailed": {
+    "message": "图片拉取失败"
+  },
+  "errInvalidDataUrl": {
+    "message": "无效的图像 Data URL"
+  },
+  "errImageParseFailed": {
+    "message": "图像数据解析失败"
+  },
+  "errWorkerExited": {
+    "message": "OCR Worker 异常退出"
+  },
+  "errEngineDisposed": {
+    "message": "引擎已释放，请重试"
+  },
+  "errInferenceFailed": {
+    "message": "离线 OCR 推理失败"
+  },
+  "statusLastMulti": {
+    "message": "已填 $COUNT$ 处 · $MS$ ms",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "ms": {
+        "content": "$2"
+      }
+    }
+  },
   "errImageTooLarge": {
     "message": "验证码图片体积超出 2 MiB 上限"
   },
