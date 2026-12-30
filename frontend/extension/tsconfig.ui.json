@@ -1,0 +1,7 @@
+{
+  "extends": "../common/tsconfig/react.json",
+  "compilerOptions": {
+    "types": ["chrome"]
+  },
+  "include": ["src/shared", "src/popup", "src/options", "src/offscreen/index.ts", "src/vite-env.d.ts"]
+}

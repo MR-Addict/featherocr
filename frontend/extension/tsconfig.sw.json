@@ -1,0 +1,7 @@
+{
+  "extends": "../common/tsconfig/worker.json",
+  "compilerOptions": {
+    "types": ["chrome"]
+  },
+  "include": ["src/shared", "src/background", "src/offscreen/ocr.worker.ts"]
+}

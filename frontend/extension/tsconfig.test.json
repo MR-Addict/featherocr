@@ -1,0 +1,8 @@
+{
+  "extends": "../common/tsconfig/base.json",
+  "compilerOptions": {
+    "lib": ["ES2022"],
+    "types": ["node", "chrome"]
+  },
+  "include": ["src/tests", "src/shared/rules.ts", "src/shared/settings.ts", "src/content/scoring.ts", "src/content/selector.ts"]
+}

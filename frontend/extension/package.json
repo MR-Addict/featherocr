@@ -1,0 +1,27 @@
+{
+  "name": "@featherocr/extension",
+  "private": true,
+  "version": "1.1.0",
+  "type": "module",
+  "scripts": {
+    "prepare-assets": "node ../common/scripts/prepare-assets.mjs --target extension --pkg-dir .",
+    "build": "node scripts/build.mjs",
+    "package": "node scripts/package-zip.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.content.json && tsc --noEmit -p tsconfig.ui.json && tsc --noEmit -p tsconfig.sw.json && tsc --noEmit -p tsconfig.test.json",
+    "test": "node --experimental-strip-types --test src/tests/*.test.ts"
+  },
+  "dependencies": {
+    "@featherocr/common": "workspace:*",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.0.321",
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-react": "^4.4.1",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5"
+  }
+}

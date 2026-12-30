@@ -1543,3 +1543,9 @@ Filtered, deduplicated and converted to grayscale; images not included.
 | `MiXaiLL76/SVHN_OCR` | `c80ebd592fb54b0cc53bd48f687fe80a3bf31672` | MIT | https://huggingface.co/datasets/MiXaiLL76/SVHN_OCR/blob/c80ebd592fb54b0cc53bd48f687fe80a3bf31672/README.md | `train`/`test` 共 10,000 张训练样本 |
 
 以上新增公开训练数据按来源去重后合计 126,070 张（验证码 103,572 张、场景文字 22,498 张），均完成标签格式与 62/62 字符集覆盖校验。
+
+### 浏览器端与扩展运行时依赖
+
+| 依赖 | 许可证 | 说明 |
+|---|---|---|
+| `onnxruntime-web` (`^1.21.0`) | MIT | 浏览器端与 MV3 扩展离线 WASM 推理运行时（Microsoft Corporation） |

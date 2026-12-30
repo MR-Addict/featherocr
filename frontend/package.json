@@ -1,0 +1,14 @@
+{
+  "name": "featherocr-frontend",
+  "private": true,
+  "packageManager": "pnpm@11.8.0",
+  "scripts": {
+    "dev:web": "pnpm --filter @featherocr/web dev",
+    "build:web": "pnpm --filter @featherocr/web build",
+    "build:ext": "pnpm --filter @featherocr/extension build",
+    "package:ext": "pnpm --filter @featherocr/extension package",
+    "test": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck",
+    "build": "pnpm run build:web && pnpm run build:ext"
+  }
+}

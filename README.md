@@ -62,15 +62,19 @@ cmake --build out/build -j3
 
 在 Apple Silicon Mac 上安装 Zig 0.13.0 后，可用 `python3 tools/build.py all` 构建全部三个平台，`python3 tools/package.py` 生成发布包。
 
-### 网页端 (`web/`)
+### 网页端与浏览器插件 (`frontend/`)
 
 需要 Node.js、pnpm 及已校验的模型缓存（`out/models/<版本>/`）：
 
 ```sh
-pnpm --dir web install --frozen-lockfile
-pnpm --dir web test
-pnpm --dir web build   # 产物位于 out/web/dist/
+pnpm --dir frontend install --frozen-lockfile
+pnpm --dir frontend test
+pnpm --dir frontend run build:web       # 产物位于 out/web/dist/
+pnpm --dir frontend run build:ext       # 产物位于 out/extension/dist/
+pnpm --dir frontend run package:ext     # 生成 out/extension/featherocr-extension-<版本>.zip
 ```
+
+在 Chrome 或 Edge 的扩展管理页面开启开发者模式后，加载 `out/extension/dist/` 即可在本地离线使用验证码识别与辅助填写功能。
 
 ## 许可
 

@@ -1,0 +1,57 @@
+{
+  "manifest_version": 3,
+  "name": "FeatherOCR",
+  "version": "1.1.0",
+  "description": "纯浏览器端离线单行英数字验证码识别与辅助填写工具，图片不离开本地。",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "action": {
+    "default_title": "FeatherOCR",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png"
+    }
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "permissions": [
+    "activeTab",
+    "offscreen",
+    "scripting",
+    "storage",
+    "contextMenus",
+    "alarms"
+  ],
+  "optional_host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';"
+  },
+  "commands": {
+    "recognize-page": {
+      "suggested_key": {
+        "default": "Alt+Shift+R"
+      },
+      "description": "识别并填写当前页验证码"
+    },
+    "pick-captcha": {
+      "suggested_key": {
+        "default": "Alt+Shift+P"
+      },
+      "description": "手动点选绑定验证码"
+    }
+  }
+}

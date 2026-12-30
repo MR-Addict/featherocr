@@ -1,0 +1,179 @@
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  width: 312px;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
+  background: #fafafa;
+  color: #18181b;
+}
+
+.popup {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.title {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.version {
+  font-size: 11px;
+  color: #71717a;
+  font-family: ui-monospace, Menlo, monospace;
+}
+
+.card {
+  background: #ffffff;
+  border: 1px solid #e4e4e7;
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.label {
+  font-size: 11px;
+  color: #71717a;
+  margin-bottom: 2px;
+}
+
+.origin {
+  font-size: 12px;
+  font-weight: 500;
+  word-break: break-all;
+}
+
+.hint {
+  font-size: 11px;
+  color: #52525b;
+  margin-top: 3px;
+}
+
+.error {
+  font-size: 11px;
+  color: #b91c1c;
+  margin-top: 3px;
+}
+
+.actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.btn {
+  appearance: none;
+  border: 1px solid #d4d4d8;
+  background: #ffffff;
+  color: #18181b;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 8px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.btn.primary {
+  background: #18181b;
+  border-color: #18181b;
+  color: #ffffff;
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.toggle {
+  border: 1px solid #d4d4d8;
+  background: #f4f4f5;
+  color: #3f3f46;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 4px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.toggle.on {
+  background: #0d9488;
+  border-color: #0d9488;
+  color: #ffffff;
+}
+
+.link-btn {
+  border: none;
+  background: transparent;
+  color: #0d9488;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  padding: 2px 4px;
+  white-space: nowrap;
+}
+
+.state {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #a1a1aa;
+}
+
+.dot.ready {
+  background: #0d9488;
+}
+
+.dot.loading {
+  background: #d97706;
+}
+
+.dot.error {
+  background: #dc2626;
+}
+
+.feedback {
+  font-size: 11px;
+  color: #0f766e;
+  padding: 0 2px;
+}
+
+.footer {
+  font-size: 10px;
+  color: #71717a;
+  text-align: center;
+  padding-top: 2px;
+}

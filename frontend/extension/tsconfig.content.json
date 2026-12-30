@@ -1,0 +1,7 @@
+{
+  "extends": "../common/tsconfig/dom.json",
+  "compilerOptions": {
+    "types": ["chrome"]
+  },
+  "include": ["src/shared", "src/content"]
+}
