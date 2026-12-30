@@ -1,0 +1,214 @@
+{
+  "extName": {
+    "message": "FeatherOCR"
+  },
+  "extDescription": {
+    "message": "纯本地离线的单行英数字图形验证码识别与自动填写工具，图片始终留在本地。"
+  },
+  "popupTitle": {
+    "message": "FeatherOCR"
+  },
+  "recognizeNow": {
+    "message": "识别当前页"
+  },
+  "recognizing": {
+    "message": "正在识别…"
+  },
+  "recognizedResult": {
+    "message": "已识别 $TEXT$",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      }
+    }
+  },
+  "recognizedCount": {
+    "message": "已识别 $COUNT$ 处验证码",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "triggered": {
+    "message": "已触发识别"
+  },
+  "refreshHint": {
+    "message": "请先刷新此页面后再试"
+  },
+  "statusIdle": {
+    "message": "待机"
+  },
+  "statusUnsupported": {
+    "message": "当前页面不支持自动识别"
+  },
+  "statusIgnored": {
+    "message": "此站点已忽略"
+  },
+  "statusLoading": {
+    "message": "加载模型…"
+  },
+  "statusError": {
+    "message": "模型异常"
+  },
+  "statusLastWithText": {
+    "message": "最近 $TEXT$ · $MS$ ms",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      },
+      "ms": {
+        "content": "$2"
+      }
+    }
+  },
+  "statusLastMs": {
+    "message": "最近耗时 $MS$ ms",
+    "placeholders": {
+      "ms": {
+        "content": "$1"
+      }
+    }
+  },
+  "releaseBtn": {
+    "message": "释放"
+  },
+  "released": {
+    "message": "已释放内存"
+  },
+  "ignoredCount": {
+    "message": "已忽略站点 ($COUNT$)",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "restoreBtn": {
+    "message": "恢复"
+  },
+  "siteIgnoredToast": {
+    "message": "已忽略此站点"
+  },
+  "siteRestoredToast": {
+    "message": "已恢复自动识别"
+  },
+  "switchIgnoreLabel": {
+    "message": "忽略此站点"
+  },
+  "switchRestoreLabel": {
+    "message": "恢复此站点自动识别"
+  },
+  "errReadImage": {
+    "message": "无法读取图片"
+  },
+  "errNoText": {
+    "message": "未识别到清晰字符"
+  },
+  "errNoCaptcha": {
+    "message": "未检测到验证码"
+  },
+  "errContextInvalidated": {
+    "message": "扩展上下文已更新，请刷新页面"
+  },
+  "errDirty": {
+    "message": "已手动修改，未覆盖"
+  },
+  "errNonEmpty": {
+    "message": "输入框非空，未覆盖"
+  },
+  "errComposing": {
+    "message": "正在输入中文，已跳过"
+  },
+  "errMaxLength": {
+    "message": "超出输入框最大长度"
+  },
+  "errReadonly": {
+    "message": "输入框为只读"
+  },
+  "errRequestFailed": {
+    "message": "识别请求失败"
+  },
+  "errUnsupportedProtocol": {
+    "message": "不支持的图片协议"
+  },
+  "errFetchImage": {
+    "message": "拉取验证码图片失败 (HTTP $STATUS$)",
+    "placeholders": {
+      "status": {
+        "content": "$1"
+      }
+    }
+  },
+  "errImageTooLarge": {
+    "message": "验证码图片体积超出 2 MiB 上限"
+  },
+  "errUnsupportedFormat": {
+    "message": "不支持的图片格式: $MIME$",
+    "placeholders": {
+      "mime": {
+        "content": "$1"
+      }
+    }
+  },
+  "openSettings": {
+    "message": "设置"
+  },
+  "settingsTitle": {
+    "message": "设置"
+  },
+  "settingLanguage": {
+    "message": "语言"
+  },
+  "langAuto": {
+    "message": "自动"
+  },
+  "langZh": {
+    "message": "中文"
+  },
+  "langEn": {
+    "message": "English"
+  },
+  "settingTheme": {
+    "message": "主题"
+  },
+  "themeSystem": {
+    "message": "跟随系统"
+  },
+  "themeLight": {
+    "message": "浅色"
+  },
+  "themeDark": {
+    "message": "深色"
+  },
+  "settingIgnoredSites": {
+    "message": "忽略站点"
+  },
+  "ignoredSitesPlaceholder": {
+    "message": "输入域名或完整网址，如 example.com"
+  },
+  "addBtn": {
+    "message": "添加"
+  },
+  "removeBtn": {
+    "message": "移除"
+  },
+  "ignoredEmpty": {
+    "message": "暂无忽略站点"
+  },
+  "invalidSite": {
+    "message": "请输入有效的 http/https 域名或网址"
+  },
+  "privacyPolicy": {
+    "message": "隐私政策"
+  },
+  "backBtn": {
+    "message": "返回"
+  },
+  "filterSitesPlaceholder": {
+    "message": "搜索已忽略站点…"
+  },
+  "noMatchingSites": {
+    "message": "无匹配站点"
+  }
+}

@@ -2,10 +2,12 @@ import { useState } from 'react';
 import { ReactCrop, type PercentCrop } from 'react-image-crop';
 import 'react-image-crop/dist/ReactCrop.css';
 import type { CropRect } from '@featherocr/common/ocr/types';
+import type { WebMessages } from '../i18n';
 
 interface ImageCropperProps {
   src: string;
   initialCrop: CropRect | null;
+  msg: WebMessages;
   onConfirm: (crop: CropRect) => void;
   onClear: () => void;
   onCancel: () => void;
@@ -91,6 +93,7 @@ function CheckIcon() {
 export function ImageCropper({
   src,
   initialCrop,
+  msg,
   onConfirm,
   onClear,
   onCancel,
@@ -101,14 +104,14 @@ export function ImageCropper({
   return (
     <div className="pane-inner">
       <div className="pane-header">
-        <span className="pane-label">框选区域</span>
+        <span className="pane-label">{msg.cropLabel}</span>
         <div className="pane-actions">
           {initialCrop && (
             <button
               type="button"
               className="icon-btn"
-              aria-label="还原原图"
-              title="还原原图"
+              aria-label={msg.restoreOriginal}
+              title={msg.restoreOriginal}
               onClick={onClear}
             >
               <ResetIcon />
@@ -117,8 +120,8 @@ export function ImageCropper({
           <button
             type="button"
             className="icon-btn"
-            aria-label="取消裁剪"
-            title="取消"
+            aria-label={msg.cancel}
+            title={msg.cancel}
             onClick={onCancel}
           >
             <CloseIcon />
@@ -126,8 +129,8 @@ export function ImageCropper({
           <button
             type="button"
             className="icon-btn primary"
-            aria-label="确认裁剪并识别"
-            title="识别选区"
+            aria-label={msg.confirmCrop}
+            title={msg.confirmCrop}
             disabled={!validRect}
             onClick={() => {
               if (validRect) onConfirm(validRect);
@@ -147,7 +150,7 @@ export function ImageCropper({
           keepSelection
           className="feather-crop"
         >
-          <img src={src} alt="待裁剪原图" draggable={false} />
+          <img src={src} alt={msg.cropAlt} draggable={false} />
         </ReactCrop>
       </div>
     </div>

@@ -1,3 +1,4 @@
+import { setActiveLocale, t } from '../shared/i18n.ts';
 import type {
   ContentCommandMessage,
   RecognizeResponse,
@@ -80,7 +81,7 @@ async function sendRecognize(
 ): Promise<RecognizeResponse> {
   if (!isContextValid()) {
     teardownStaleScript();
-    return { ok: false, error: '扩展上下文已更新，请刷新页面' };
+    return { ok: false, error: t('errContextInvalidated') };
   }
   try {
     return (await chrome.runtime.sendMessage({
@@ -91,7 +92,7 @@ async function sendRecognize(
     } satisfies RuntimeRequest)) as RecognizeResponse;
   } catch {
     teardownStaleScript();
-    return { ok: false, error: '扩展上下文已更新，请刷新页面' };
+    return { ok: false, error: t('errContextInvalidated') };
   }
 }
 
@@ -151,6 +152,10 @@ function attachRefreshListeners(imgEl: HTMLElement, inputEl: HTMLInputElement): 
   if (imgEl instanceof HTMLImageElement && !boundLoadImages.has(imgEl)) {
     boundLoadImages.add(imgEl);
     imgEl.addEventListener('load', () => {
+      if (!isContextValid()) {
+        teardownStaleScript();
+        return;
+      }
       if (!isOriginIgnored(settings, location.href)) {
         void processTarget(imgEl, inputEl, false);
       }
@@ -190,7 +195,7 @@ async function processTarget(
   }
 
   const res = await extractCaptchaImage(imageEl, skipSet);
-  if (!res) return { ok: false, error: '无法读取图片' };
+  if (!res) return { ok: false, error: t('errReadImage') };
   if (res.skipped || !res.extracted) return { ok: true };
   const extracted = res.extracted;
 
@@ -229,7 +234,7 @@ async function processTarget(
     }
     flashUncertainBadge();
     attachRefreshListeners(imageEl, inputEl);
-    return { ok: false, error: '未识别到清晰字符' };
+    return { ok: false, error: t('errNoText') };
   }
 
   trackUserEdits(inputEl);
@@ -243,11 +248,11 @@ async function processTarget(
     flashRecognizedBadge();
   } else if (force) {
     const reasonText: Record<typeof fillResult.reason, string> = {
-      dirty: '已手动修改，未覆盖',
-      non_empty: '输入框非空，未覆盖',
-      composing: '正在输入中文，已跳过',
-      max_length: '超出输入框最大长度',
-      readonly: '输入框为只读',
+      dirty: t('errDirty'),
+      non_empty: t('errNonEmpty'),
+      composing: t('errComposing'),
+      max_length: t('errMaxLength'),
+      readonly: t('errReadonly'),
     };
     attachRefreshListeners(imageEl, inputEl);
     return { ok: false, error: reasonText[fillResult.reason] };
@@ -259,9 +264,13 @@ async function processTarget(
 
 async function scanAndRecognize(
   force = false
-): Promise<{ ok: boolean; text?: string; error?: string }> {
+): Promise<{ ok: boolean; text?: string; count?: number; error?: string }> {
+  if (!isContextValid()) {
+    teardownStaleScript();
+    return { ok: false, error: t('errContextInvalidated') };
+  }
   if (!force && isOriginIgnored(settings, location.href)) {
-    return { ok: false, error: '当前站点已忽略' };
+    return { ok: false, error: t('statusIgnored') };
   }
 
   const pendingImgs = findPendingCaptchaImages(document);
@@ -282,7 +291,7 @@ async function scanAndRecognize(
 
   const pairs = findBestCaptchaPairs(document);
   if (pairs.length === 0) {
-    return { ok: false, error: '未检测到验证码' };
+    return { ok: false, error: t('errNoCaptcha') };
   }
 
   const targets = force ? pairs : pairs.filter((pair) => pair.tier === 'high');
@@ -310,10 +319,9 @@ async function scanAndRecognize(
   }
 
   if (filledCount > 0) {
-    return {
-      ok: true,
-      text: filledCount === 1 ? lastText : `${filledCount} 处验证码`,
-    };
+    return filledCount === 1
+      ? { ok: true, text: lastText, count: 1 }
+      : { ok: true, count: filledCount };
   }
   return lastError ? { ok: false, error: lastError } : { ok: true };
 }
@@ -330,6 +338,10 @@ function syncObserverState(): void {
   }
   if (!stopObserver) {
     stopObserver = createDebouncedObserver((hasAddedNodes) => {
+      if (!isContextValid()) {
+        teardownStaleScript();
+        return;
+      }
       if (hasAddedNodes) invalidateRootCache();
       void scanAndRecognize(false);
     }, 300);
@@ -337,40 +349,77 @@ function syncObserverState(): void {
 }
 
 async function bootstrap(): Promise<void> {
+  if (!isContextValid()) return;
   // 跳过过小的隐藏 iframe（如统计/广告像素框架）
   if (window !== window.top && (window.innerWidth < 120 || window.innerHeight < 60)) {
     return;
   }
   installCompositionGuard();
-  settings = await loadSettings();
+  try {
+    settings = await loadSettings();
+  } catch {
+    teardownStaleScript();
+    return;
+  }
+  if (!isContextValid()) return;
+  setActiveLocale(settings.locale);
   syncObserverState();
 
   if (!isOriginIgnored(settings, location.href)) {
     void scanAndRecognize(false);
   }
 
-  chrome.runtime.onMessage.addListener((raw: ContentCommandMessage, _sender, sendResponse) => {
-    if (!raw || typeof raw !== 'object' || !('type' in raw)) return false;
-    if (raw.type === 'CONTENT_RECOGNIZE') {
-      void scanAndRecognize(Boolean(raw.force)).then(sendResponse);
-      return true;
-    }
-    return false;
-  });
-
-  chrome.storage.onChanged.addListener((changes, areaName) => {
-    if (areaName !== 'local' || !changes[STORAGE_KEY] || !isContextValid()) return;
-    void loadSettings()
-      .then((next) => {
-        const wasIgnored = isOriginIgnored(settings, location.href);
-        settings = next;
-        syncObserverState();
-        if (wasIgnored && !isOriginIgnored(settings, location.href)) {
-          void scanAndRecognize(false);
-        }
-      })
-      .catch(() => {
+  try {
+    chrome.runtime.onMessage.addListener((raw: ContentCommandMessage, _sender, sendResponse) => {
+      if (!isContextValid()) {
         teardownStaleScript();
-      });
-  });
+        return false;
+      }
+      if (!raw || typeof raw !== 'object' || !('type' in raw)) return false;
+      if (raw.type === 'CONTENT_RECOGNIZE') {
+        void scanAndRecognize(Boolean(raw.force))
+          .then((res) => {
+            if (isContextValid()) {
+              try {
+                sendResponse(res);
+              } catch {
+                teardownStaleScript();
+              }
+            }
+          })
+          .catch(() => {
+            teardownStaleScript();
+          });
+        return true;
+      }
+      return false;
+    });
+
+    chrome.storage.onChanged.addListener((changes, areaName) => {
+      if (areaName !== 'local' || !changes[STORAGE_KEY]) return;
+      if (!isContextValid()) {
+        teardownStaleScript();
+        return;
+      }
+      void loadSettings()
+        .then((next) => {
+          if (!isContextValid()) {
+            teardownStaleScript();
+            return;
+          }
+          const wasIgnored = isOriginIgnored(settings, location.href);
+          settings = next;
+          setActiveLocale(settings.locale);
+          syncObserverState();
+          if (wasIgnored && !isOriginIgnored(settings, location.href)) {
+            void scanAndRecognize(false);
+          }
+        })
+        .catch(() => {
+          teardownStaleScript();
+        });
+    });
+  } catch {
+    teardownStaleScript();
+  }
 }

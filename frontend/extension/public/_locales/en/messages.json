@@ -1,0 +1,214 @@
+{
+  "extName": {
+    "message": "FeatherOCR"
+  },
+  "extDescription": {
+    "message": "Fully offline single-line alphanumeric image verification code OCR and autofill. Images never leave your browser."
+  },
+  "popupTitle": {
+    "message": "FeatherOCR"
+  },
+  "recognizeNow": {
+    "message": "Recognize page"
+  },
+  "recognizing": {
+    "message": "Recognizing..."
+  },
+  "recognizedResult": {
+    "message": "Recognized $TEXT$",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      }
+    }
+  },
+  "recognizedCount": {
+    "message": "Filled $COUNT$ codes",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "triggered": {
+    "message": "Recognition triggered"
+  },
+  "refreshHint": {
+    "message": "Please refresh this page and try again"
+  },
+  "statusIdle": {
+    "message": "Idle"
+  },
+  "statusUnsupported": {
+    "message": "Not available on this page"
+  },
+  "statusIgnored": {
+    "message": "Site ignored"
+  },
+  "statusLoading": {
+    "message": "Loading model..."
+  },
+  "statusError": {
+    "message": "Model error"
+  },
+  "statusLastWithText": {
+    "message": "Last $TEXT$ · $MS$ ms",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      },
+      "ms": {
+        "content": "$2"
+      }
+    }
+  },
+  "statusLastMs": {
+    "message": "Last $MS$ ms",
+    "placeholders": {
+      "ms": {
+        "content": "$1"
+      }
+    }
+  },
+  "releaseBtn": {
+    "message": "Release"
+  },
+  "released": {
+    "message": "Memory released"
+  },
+  "ignoredCount": {
+    "message": "Ignored sites ($COUNT$)",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "restoreBtn": {
+    "message": "Restore"
+  },
+  "siteIgnoredToast": {
+    "message": "Site added to ignore list"
+  },
+  "siteRestoredToast": {
+    "message": "Auto-recognition restored"
+  },
+  "switchIgnoreLabel": {
+    "message": "Ignore this site"
+  },
+  "switchRestoreLabel": {
+    "message": "Enable auto-recognition on this site"
+  },
+  "errReadImage": {
+    "message": "Unable to read image"
+  },
+  "errNoText": {
+    "message": "No clear text recognized"
+  },
+  "errNoCaptcha": {
+    "message": "No verification code detected"
+  },
+  "errContextInvalidated": {
+    "message": "Extension updated, please refresh this page"
+  },
+  "errDirty": {
+    "message": "Edited manually, skipped"
+  },
+  "errNonEmpty": {
+    "message": "Input is not empty, skipped"
+  },
+  "errComposing": {
+    "message": "IME composing, skipped"
+  },
+  "errMaxLength": {
+    "message": "Exceeds input max length"
+  },
+  "errReadonly": {
+    "message": "Input is read-only"
+  },
+  "errRequestFailed": {
+    "message": "Recognition request failed"
+  },
+  "errUnsupportedProtocol": {
+    "message": "Unsupported image protocol"
+  },
+  "errFetchImage": {
+    "message": "Failed to fetch image (HTTP $STATUS$)",
+    "placeholders": {
+      "status": {
+        "content": "$1"
+      }
+    }
+  },
+  "errImageTooLarge": {
+    "message": "Image exceeds 2 MiB limit"
+  },
+  "errUnsupportedFormat": {
+    "message": "Unsupported image format: $MIME$",
+    "placeholders": {
+      "mime": {
+        "content": "$1"
+      }
+    }
+  },
+  "openSettings": {
+    "message": "Settings"
+  },
+  "settingsTitle": {
+    "message": "Settings"
+  },
+  "settingLanguage": {
+    "message": "Language"
+  },
+  "langAuto": {
+    "message": "Auto"
+  },
+  "langZh": {
+    "message": "中文"
+  },
+  "langEn": {
+    "message": "English"
+  },
+  "settingTheme": {
+    "message": "Theme"
+  },
+  "themeSystem": {
+    "message": "System"
+  },
+  "themeLight": {
+    "message": "Light"
+  },
+  "themeDark": {
+    "message": "Dark"
+  },
+  "settingIgnoredSites": {
+    "message": "Ignored sites"
+  },
+  "ignoredSitesPlaceholder": {
+    "message": "example.com or full URL"
+  },
+  "addBtn": {
+    "message": "Add"
+  },
+  "removeBtn": {
+    "message": "Remove"
+  },
+  "ignoredEmpty": {
+    "message": "No ignored sites yet."
+  },
+  "invalidSite": {
+    "message": "Please enter a valid http/https domain or URL."
+  },
+  "privacyPolicy": {
+    "message": "Privacy Policy"
+  },
+  "backBtn": {
+    "message": "Back"
+  },
+  "filterSitesPlaceholder": {
+    "message": "Filter ignored sites..."
+  },
+  "noMatchingSites": {
+    "message": "No matching sites"
+  }
+}

@@ -1,0 +1,130 @@
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  line-height: 1.7;
+  -webkit-font-smoothing: antialiased;
+}
+
+.privacy-page {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 28px 20px 56px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.privacy-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.privacy-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.privacy-nav {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.privacy-back {
+  font-size: 13px;
+  color: var(--text-muted);
+  text-decoration: none;
+}
+
+.privacy-back:hover {
+  color: var(--text);
+}
+
+.privacy-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 28px;
+}
+
+.privacy-card h1 {
+  margin: 0 0 6px;
+  font-size: 22px;
+  letter-spacing: -0.02em;
+}
+
+.privacy-updated {
+  margin: 0 0 20px;
+  font-size: 12.5px;
+  color: var(--text-subtle);
+}
+
+.privacy-card h2 {
+  margin: 22px 0 8px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.privacy-text,
+.privacy-list li {
+  font-size: 14px;
+  color: var(--text-muted);
+  margin: 6px 0;
+}
+
+.privacy-list {
+  padding-left: 20px;
+  margin: 6px 0;
+}
+
+.privacy-card code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12.5px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--surface-subtle);
+  color: var(--text);
+}
+
+.privacy-card a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.privacy-card a:hover {
+  text-decoration: underline;
+}
+
+.privacy-footer {
+  font-size: 12px;
+  color: var(--text-subtle);
+  text-align: center;
+}
+
+.privacy-footer a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.privacy-footer a:hover {
+  color: var(--text-muted);
+}
+
+@media (max-width: 560px) {
+  .privacy-card {
+    padding: 20px 18px;
+  }
+}

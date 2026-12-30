@@ -1,7 +1,8 @@
 {
   "extends": "../common/tsconfig/react.json",
   "compilerOptions": {
-    "types": ["chrome"]
+    "types": ["chrome"],
+    "resolveJsonModule": true
   },
-  "include": ["src/shared", "src/popup", "src/options", "src/offscreen/index.ts", "src/vite-env.d.ts"]
+  "include": ["src/shared", "src/popup", "src/offscreen/index.ts", "src/vite-env.d.ts"]
 }

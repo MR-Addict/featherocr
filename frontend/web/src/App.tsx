@@ -1,21 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ImageCropper } from './components/ImageCropper';
+import { LangToggle } from './components/LangToggle';
 import { SampleGallery } from './components/SampleGallery';
 import { loadOcrEngine, type OcrEngine } from '@featherocr/common/ocr/engine';
 import { cropImageBlob, trimImageBlob } from '@featherocr/common/ocr/image';
 import type { CropRect, OcrResult } from '@featherocr/common/ocr/types';
+import { getWebMessages, useLocale } from './i18n';
 import type { SampleItem } from './samples';
 
 type EngineState =
   | { kind: 'loading' }
   | { kind: 'ready'; engine: OcrEngine }
   | { kind: 'error'; message: string };
-
-const STATUS_LABEL: Record<OcrResult['status'], string> = {
-  ok: '已识别',
-  low_confidence: '已拒识',
-  empty: '无文字',
-};
 
 const ACCEPTED_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
 
@@ -105,6 +101,13 @@ function ReplaceIcon() {
 }
 
 export function App() {
+  const { locale, cycle: cycleLocale, toggleLabel, toggleTitle } = useLocale();
+  const msg = getWebMessages(locale);
+  const statusLabel: Record<OcrResult['status'], string> = {
+    ok: msg.statusOk,
+    low_confidence: msg.statusLow,
+    empty: msg.statusEmpty,
+  };
   const [engineState, setEngineState] = useState<EngineState>({ kind: 'loading' });
   const [sourceBlob, setSourceBlob] = useState<Blob | null>(null);
   const [sourceUrl, setSourceUrl] = useState<string | null>(null);
@@ -148,7 +151,7 @@ export function App() {
         if (!cancelled) {
           setEngineState({
             kind: 'error',
-            message: err instanceof Error ? err.message : '模型加载失败，请刷新重试。',
+            message: err instanceof Error ? err.message : msg.loadFailed,
           });
         }
       });
@@ -174,7 +177,7 @@ export function App() {
       } catch (err) {
         if (runId === runIdRef.current) {
           setResult(null);
-          setError(err instanceof Error ? err.message : '识别失败，请检查图片格式。');
+          setError(err instanceof Error ? err.message : msg.recognizeFailed);
         }
       } finally {
         if (runId === runIdRef.current) {
@@ -224,7 +227,7 @@ export function App() {
         if (runId === runIdRef.current) {
           setResult(null);
           setIsRunning(false);
-          setError(err instanceof Error ? err.message : '识别失败，请检查图片格式。');
+          setError(err instanceof Error ? err.message : msg.recognizeFailed);
         }
         return;
       }
@@ -248,7 +251,7 @@ export function App() {
     (file: File) => {
       if (engineState.kind !== 'ready') return;
       if (!ACCEPTED_IMAGE_TYPES.has(file.type)) {
-        setError('仅支持 PNG、JPEG 和 WebP 图片格式。');
+        setError(msg.unsupportedFormat);
         return;
       }
       const previewUrl = URL.createObjectURL(file);
@@ -272,7 +275,7 @@ export function App() {
       } catch (err) {
         if (runId === runIdRef.current) {
           setIsRunning(false);
-          setError(err instanceof Error ? err.message : '示例加载失败。');
+          setError(err instanceof Error ? err.message : msg.sampleLoadFailed);
         }
       }
     },
@@ -301,7 +304,7 @@ export function App() {
       } catch (err) {
         if (runId === runIdRef.current) {
           setIsRunning(false);
-          setError(err instanceof Error ? err.message : '裁剪失败。');
+          setError(err instanceof Error ? err.message : msg.cropFailed);
         }
       }
     },
@@ -365,11 +368,12 @@ export function App() {
 
         <nav className="header-nav">
           {engineState.kind === 'error' && (
-            <span className="status-text error">加载失败</span>
+            <span className="status-text error">{msg.loadFailedShort}</span>
           )}
           <a className="text-link" href="https://github.com/MR-Addict/featherocr">
             GitHub
           </a>
+          <LangToggle label={toggleLabel} title={toggleTitle} onClick={cycleLocale} />
         </nav>
       </header>
 
@@ -406,7 +410,7 @@ export function App() {
                 fileInputRef.current?.click();
               }
             }}
-            aria-label={sourceUrl ? undefined : '上传、拖拽或粘贴图片'}
+            aria-label={sourceUrl ? undefined : msg.uploadAria}
           >
             <input
               ref={fileInputRef}
@@ -425,6 +429,7 @@ export function App() {
                 <ImageCropper
                   src={sourceUrl}
                   initialCrop={activeCrop}
+                  msg={msg}
                   onConfirm={handleConfirmCrop}
                   onClear={handleResetCrop}
                   onCancel={() => setIsCropping(false)}
@@ -432,13 +437,13 @@ export function App() {
               ) : (
                 <div className="pane-inner">
                   <div className="pane-header">
-                    <span className="pane-label">{activeCrop ? '裁剪预览' : '原图'}</span>
+                    <span className="pane-label">{activeCrop ? msg.cropPreview : msg.originalImage}</span>
                     <div className="pane-actions">
                       <button
                         type="button"
                         className="icon-btn"
-                        aria-label={activeCrop ? '重新裁剪' : '裁剪'}
-                        title={activeCrop ? '重新裁剪' : '裁剪'}
+                        aria-label={activeCrop ? msg.recrop : msg.crop}
+                        title={activeCrop ? msg.recrop : msg.crop}
                         onClick={() => setIsCropping(true)}
                       >
                         <CropIcon />
@@ -447,8 +452,8 @@ export function App() {
                         <button
                           type="button"
                           className="icon-btn"
-                          aria-label="还原原图"
-                          title="还原原图"
+                          aria-label={msg.restoreOriginal}
+                          title={msg.restoreOriginal}
                           onClick={handleResetCrop}
                         >
                           <ResetIcon />
@@ -457,8 +462,8 @@ export function App() {
                       <button
                         type="button"
                         className="icon-btn"
-                        aria-label="更换图片"
-                        title="更换图片"
+                        aria-label={msg.replaceImage}
+                        title={msg.replaceImage}
                         onClick={() => fileInputRef.current?.click()}
                       >
                         <ReplaceIcon />
@@ -468,9 +473,9 @@ export function App() {
                   <div
                     className="pane-stage"
                     onClick={() => fileInputRef.current?.click()}
-                    title="点击更换图片"
+                    title={msg.clickReplace}
                   >
-                    <img src={croppedUrl || sourceUrl} alt={activeLabel || '待识别图片'} />
+                    <img src={croppedUrl || sourceUrl} alt={activeLabel || msg.pendingAlt} />
                   </div>
                 </div>
               )
@@ -479,18 +484,18 @@ export function App() {
                 {engineState.kind === 'loading' ? (
                   <>
                     <span className="spinner dropzone-spinner" aria-hidden="true" />
-                    <p className="dropzone-title">模型加载中…</p>
-                    <p className="dropzone-hint">首次打开需要下载，后续自动缓存</p>
+                    <p className="dropzone-title">{msg.modelLoading}</p>
+                    <p className="dropzone-hint">{msg.modelLoadingHint}</p>
                   </>
                 ) : engineState.kind === 'error' ? (
                   <>
-                    <p className="dropzone-title">模型加载失败</p>
-                    <p className="dropzone-hint">请刷新页面重试</p>
+                    <p className="dropzone-title">{msg.loadFailedShort}</p>
+                    <p className="dropzone-hint">{msg.refreshRetry}</p>
                   </>
                 ) : (
                   <>
-                    <p className="dropzone-title">拖入、粘贴或点击选择图片</p>
-                    <p className="dropzone-hint">PNG / JPEG / WebP · 浏览器本地离线识别</p>
+                    <p className="dropzone-title">{msg.dropTitle}</p>
+                    <p className="dropzone-hint">{msg.dropHint}</p>
                   </>
                 )}
               </div>
@@ -501,10 +506,10 @@ export function App() {
             <div className="result-panel" aria-live="polite">
               <div className="pane-header">
                 <span className="pane-label">
-                  识别结果
+                  {msg.resultTitle}
                   {result && (
                     <span className={`result-badge status-${result.status}`}>
-                      {STATUS_LABEL[result.status]}
+                      {statusLabel[result.status]}
                     </span>
                   )}
                 </span>
@@ -514,8 +519,8 @@ export function App() {
                       type="button"
                       className={`icon-btn ${copied ? 'copied' : ''}`}
                       onClick={() => void onCopy()}
-                      aria-label={copied ? '已复制' : '复制结果'}
-                      title={copied ? '已复制' : '复制结果'}
+                      aria-label={copied ? msg.copied : msg.copyResult}
+                      title={copied ? msg.copied : msg.copyResult}
                     >
                       {copied ? <CheckIcon /> : <CopyIcon />}
                     </button>
@@ -528,7 +533,7 @@ export function App() {
               {!result && isRunning && (
                 <div className="result-body is-running">
                   <div className="output-area">
-                    <p className="output-muted">识别中…</p>
+                    <p className="output-muted">{msg.recognizing}</p>
                   </div>
                 </div>
               )}
@@ -541,32 +546,32 @@ export function App() {
                     ) : result.status === 'low_confidence' ? (
                       <div className="output-reject">
                         <p className="output-muted">
-                          低于阈值 {threshold.toFixed(3)}，已拒识
+                          {msg.belowThreshold(threshold.toFixed(3))}
                         </p>
                         <button
                           type="button"
                           className="candidate-toggle"
                           onClick={() => setShowCandidate((v) => !v)}
                         >
-                          {showCandidate ? '隐藏候选' : '查看候选'}
+                          {showCandidate ? msg.hideCandidate : msg.showCandidate}
                         </button>
                         {showCandidate && (
                           <code className="candidate-code">{result.candidate}</code>
                         )}
                       </div>
                     ) : (
-                      <p className="output-muted">未识别到文字</p>
+                      <p className="output-muted">{msg.noText}</p>
                     )}
                   </div>
 
                   <div className="meta-row">
                     <span>
-                      置信度 {result.score.toFixed(3)} / {threshold.toFixed(3)}
+                      {msg.confidence(result.score.toFixed(3), threshold.toFixed(3))}
                     </span>
                     <span>{result.elapsedMs.toFixed(1)} ms</span>
                     <span>
                       {result.sourceWidth}×{result.sourceHeight} →{' '}
-                      {result.resizedWidth > 0 ? `${result.resizedWidth}×${result.inputHeight}` : '跳过'}
+                      {result.resizedWidth > 0 ? `${result.resizedWidth}×${result.inputHeight}` : msg.skipped}
                     </span>
                   </div>
                 </div>
@@ -575,14 +580,14 @@ export function App() {
           )}
         </section>
 
-        <SampleGallery activeSampleId={activeSampleId} disabled={!isReady} onSelect={handleSample} />
+        <SampleGallery activeSampleId={activeSampleId} disabled={!isReady} msg={msg} onSelect={handleSample} />
       </main>
 
       <footer className="footer">
         <p>
-          本地离线推理 · 0–9 A–Z a–z 区分大小写 · ONNX Runtime Web · 置信度仅用于拒识，关键场景请人工复核 ·{' '}
+          {msg.footerNote} ·{' '}
           <a className="text-link" href="./privacy.html">
-            隐私政策
+            {msg.privacyLink}
           </a>
         </p>
       </footer>

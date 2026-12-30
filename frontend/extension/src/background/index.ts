@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n.ts';
 import type {
   EngineStatus,
   OffscreenRequest,
@@ -84,19 +85,19 @@ async function fetchImageAsDataUrl(url: string): Promise<string> {
   if (url.startsWith('data:')) return url;
   const parsed = new URL(url);
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new Error('不支持的图片协议。');
+    throw new Error(t('errUnsupportedProtocol'));
   }
   const response = await fetch(url, { credentials: 'include' });
   if (!response.ok) {
-    throw new Error(`拉取验证码图片失败 (HTTP ${response.status})`);
+    throw new Error(t('errFetchImage', String(response.status)));
   }
   const blob = await response.blob();
   if (blob.size > MAX_FETCH_BYTES) {
-    throw new Error('验证码图片体积超出 2 MiB 上限。');
+    throw new Error(t('errImageTooLarge'));
   }
   const mime = (blob.type || 'image/png').split(';')[0].toLowerCase();
   if (!ALLOWED_MIME.has(mime)) {
-    throw new Error(`不支持的图片格式: ${mime}`);
+    throw new Error(t('errUnsupportedFormat', mime));
   }
   const bytes = new Uint8Array(await blob.arrayBuffer());
   let binary = '';
@@ -150,7 +151,7 @@ async function handleRecognize(
     await scheduleIdleRelease();
     return resp;
   } catch (err) {
-    const message = err instanceof Error ? err.message : '识别请求失败';
+    const message = err instanceof Error ? err.message : t('errRequestFailed');
     lastStatus = { ...lastStatus, state: 'error', lastError: message };
     return { ok: false, error: message };
   }
