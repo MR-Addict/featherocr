@@ -90,3 +90,47 @@ test('coupling and greedySelectPairs pick highest non-overlapping high-confidenc
   assert.equal(picked[1].imageIndex, 1);
   assert.equal(picked[1].inputIndex, 2);
 });
+
+test('strong captcha image pairs with plain unlabeled adjacent input', () => {
+  const imgScore = scoreImageMeta({
+    tag: 'img',
+    rect: { left: 200, top: 100, right: 328, bottom: 140, width: 128, height: 40 },
+    signals: 'securimage_show.php',
+    src: '/securimage/securimage_show.php?0.8312',
+    cursorPointer: true,
+    nearbyText: 'Different Image',
+  });
+  const plainInputScore = scoreInputMeta({
+    rect: { left: 50, top: 100, right: 180, bottom: 140, width: 130, height: 40 },
+    signals: '',
+    labelText: '',
+    maxLength: -1,
+  });
+  const coupling = scoreCouplingMeta({
+    sameForm: true,
+    differentForms: false,
+    ancestorDepth: 2,
+    imgRect: { left: 200, top: 100, right: 328, bottom: 140, width: 128, height: 40 },
+    inputRect: { left: 50, top: 100, right: 180, bottom: 140, width: 130, height: 40 },
+  });
+  assert.ok(imgScore >= 55);
+  assert.equal(plainInputScore, 0);
+  assert.equal(classifyConfidence(imgScore, plainInputScore, imgScore + plainInputScore + coupling, coupling), 'high');
+});
+
+test('underscore/camelCase captcha names and Chinese table labels match cleanly', () => {
+  const imgScore = scoreImageMeta({
+    tag: 'img',
+    rect: { left: 200, top: 100, right: 310, bottom: 136, width: 110, height: 36 },
+    signals: 'randCode j_captcha',
+    src: '/getVerifyCode.do?1735542000',
+  });
+  const inpScore = scoreInputMeta({
+    rect: { left: 50, top: 100, right: 180, bottom: 136, width: 130, height: 36 },
+    signals: 'txtCode',
+    labelText: '验证码：',
+    maxLength: 4,
+  });
+  assert.ok(imgScore >= 50);
+  assert.ok(inpScore >= 60);
+});

@@ -22,7 +22,7 @@ execFileSync(process.execPath, [prepareScript, '--target', 'extension', '--pkg-d
 fs.rmSync(distDir, { recursive: true, force: true });
 fs.mkdirSync(distDir, { recursive: true });
 
-// 3. Build HTML pages (popup, options, offscreen) + Service Worker + OCR Worker (ESM)
+// 3. Build HTML pages (popup, offscreen) + Service Worker + OCR Worker (ESM)
 await build({
   root: extDir,
   base: './',
@@ -38,7 +38,6 @@ await build({
     rollupOptions: {
       input: {
         popup: path.join(extDir, 'popup.html'),
-        options: path.join(extDir, 'options.html'),
         offscreen: path.join(extDir, 'offscreen.html'),
         background: path.join(extDir, 'src/background/index.ts'),
         'ocr.worker': path.join(extDir, 'src/offscreen/ocr.worker.ts'),

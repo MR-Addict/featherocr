@@ -1,5 +1,4 @@
 import type { OcrResult } from '@featherocr/common/ocr/types';
-import type { SiteCaptchaRule } from './rules.ts';
 
 export type ModelRuntimeState = 'unloaded' | 'loading' | 'ready' | 'error';
 
@@ -31,25 +30,19 @@ export interface FetchImageMessage {
 
 export interface GetStatusMessage {
   type: 'GET_ENGINE_STATUS';
+  tabId?: number;
+  origin?: string;
 }
 
 export interface ReleaseEngineMessage {
   type: 'RELEASE_ENGINE';
 }
 
-export interface SyncScriptsMessage {
-  type: 'SYNC_CONTENT_SCRIPTS';
-}
-
-export interface SaveRuleMessage {
-  type: 'SAVE_SITE_RULE';
-  rule: SiteCaptchaRule;
-}
-
 export interface UpdateBadgeMessage {
   type: 'UPDATE_BADGE';
   text: string;
   color?: string;
+  clearAfterMs?: number;
 }
 
 export type RuntimeRequest =
@@ -57,8 +50,6 @@ export type RuntimeRequest =
   | FetchImageMessage
   | GetStatusMessage
   | ReleaseEngineMessage
-  | SyncScriptsMessage
-  | SaveRuleMessage
   | UpdateBadgeMessage;
 
 export interface OffscreenRecognizeMessage {
@@ -88,7 +79,7 @@ export type OffscreenRequest =
   | OffscreenDisposeMessage;
 
 export interface ContentCommandMessage {
-  type: 'CONTENT_RECOGNIZE' | 'CONTENT_START_PICK' | 'CONTENT_GET_PAGE_INFO';
+  type: 'CONTENT_RECOGNIZE';
   force?: boolean;
 }
 

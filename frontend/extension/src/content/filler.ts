@@ -17,6 +17,7 @@ export type FillResult =
 
 const programmaticWriteSet = new WeakSet<HTMLInputElement>();
 const userDirtySet = new WeakSet<HTMLInputElement>();
+const lastFilledValueMap = new WeakMap<HTMLInputElement, string>();
 const trackedInputs = new WeakSet<HTMLInputElement>();
 let compositionListenerInstalled = false;
 
@@ -51,8 +52,12 @@ export function trackUserEdits(el: HTMLInputElement): void {
     (e: Event) => {
       if (programmaticWriteSet.has(el)) return;
       if (e.isTrusted) {
-        if (el.value === '') userDirtySet.delete(el);
-        else userDirtySet.add(el);
+        if (el.value === '') {
+          userDirtySet.delete(el);
+          lastFilledValueMap.delete(el);
+        } else {
+          userDirtySet.add(el);
+        }
       }
     },
     { capture: true }
@@ -73,7 +78,11 @@ export function fillControlledInput(
   }
   if (!options.forceOverwrite) {
     if (userDirtySet.has(el)) return { ok: false, reason: 'dirty' };
-    if (el.value.trim().length > 0) return { ok: false, reason: 'non_empty' };
+    const prevAuto = lastFilledValueMap.get(el);
+    const isStaleAutoValue = prevAuto !== undefined && el.value === prevAuto;
+    if (el.value.trim().length > 0 && !isStaleAutoValue) {
+      return { ok: false, reason: 'non_empty' };
+    }
   }
 
   let value = rawValue;
@@ -128,6 +137,11 @@ export function fillControlledInput(
       el.dispatchEvent(new FocusEvent('focusout', { bubbles: true, composed: true }));
     }
 
+    if (value === '') lastFilledValueMap.delete(el);
+    else lastFilledValueMap.set(el, value);
+    if (options.forceOverwrite) {
+      userDirtySet.delete(el);
+    }
     return { ok: true, filledValue: value };
   } finally {
     queueMicrotask(() => programmaticWriteSet.delete(el));

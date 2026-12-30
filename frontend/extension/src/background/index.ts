@@ -5,18 +5,23 @@ import type {
   RecognizeResponse,
   RuntimeRequest,
 } from '../shared/messages.ts';
-import { normalizeOrigin, originMatchPattern } from '../shared/rules.ts';
-import { loadSettings, STORAGE_KEY, updateSettings } from '../shared/settings.ts';
 
 const OFFSCREEN_PATH = 'offscreen.html';
 const IDLE_ALARM_NAME = 'featherocr-idle-release';
-const DYNAMIC_SCRIPT_ID = 'featherocr-whitelist-content';
+const IDLE_RELEASE_MINUTES = 5;
 const MENU_RECOGNIZE = 'featherocr-recognize';
-const MENU_PICK = 'featherocr-pick';
 const ALLOWED_MIME = new Set(['image/png', 'image/jpeg', 'image/webp']);
+const MAX_FETCH_BYTES = 2 * 1024 * 1024;
+
+interface TabLastResult {
+  origin: string;
+  elapsedMs: number;
+  text: string;
+}
 
 let creatingOffscreen: Promise<void> | null = null;
 let lastStatus: EngineStatus = { state: 'unloaded', queueLength: 0 };
+const lastResultByTab = new Map<number, TabLastResult>();
 
 async function hasOffscreenDocument(): Promise<boolean> {
   if (typeof chrome.runtime.getContexts === 'function') {
@@ -66,20 +71,15 @@ async function closeOffscreenDocument(): Promise<void> {
     state: 'unloaded',
     modelVersion: lastStatus.modelVersion,
     threshold: lastStatus.threshold,
-    lastElapsedMs: lastStatus.lastElapsedMs,
-    lastText: lastStatus.lastText,
     queueLength: 0,
   };
 }
 
 async function scheduleIdleRelease(): Promise<void> {
-  const settings = await loadSettings();
   await chrome.alarms.clear(IDLE_ALARM_NAME);
-  if (settings.idleReleaseMinutes > 0) {
-    await chrome.alarms.create(IDLE_ALARM_NAME, {
-      delayInMinutes: settings.idleReleaseMinutes,
-    });
-  }
+  await chrome.alarms.create(IDLE_ALARM_NAME, {
+    delayInMinutes: IDLE_RELEASE_MINUTES,
+  });
 }
 
 async function fetchImageAsDataUrl(url: string): Promise<string> {
@@ -93,6 +93,9 @@ async function fetchImageAsDataUrl(url: string): Promise<string> {
     throw new Error(`拉取验证码图片失败 (HTTP ${response.status})`);
   }
   const blob = await response.blob();
+  if (blob.size > MAX_FETCH_BYTES) {
+    throw new Error('验证码图片体积超出 2 MiB 上限。');
+  }
   const mime = (blob.type || 'image/png').split(';')[0].toLowerCase();
   if (!ALLOWED_MIME.has(mime)) {
     throw new Error(`不支持的图片格式: ${mime}`);
@@ -106,74 +109,20 @@ async function fetchImageAsDataUrl(url: string): Promise<string> {
   return `data:${mime};base64,${btoa(binary)}`;
 }
 
-async function syncContentScripts(): Promise<void> {
-  const settings = await loadSettings();
-  const permittedMatches: string[] = [];
-  for (const origin of settings.enabledOrigins) {
-    const pattern = originMatchPattern(origin);
-    const granted = await chrome.permissions.contains({ origins: [pattern] });
-    if (granted) permittedMatches.push(pattern);
-  }
-
-  try {
-    await chrome.scripting.unregisterContentScripts({ ids: [DYNAMIC_SCRIPT_ID] });
-  } catch {
-    // Ignore when not registered yet.
-  }
-
-  if (permittedMatches.length > 0) {
-    await chrome.scripting.registerContentScripts([
-      {
-        id: DYNAMIC_SCRIPT_ID,
-        matches: permittedMatches,
-        js: ['content.js'],
-        runAt: 'document_idle',
-        allFrames: false,
-      },
-    ]);
-  }
-}
-
-async function ensureContentScriptInjected(tabId: number): Promise<void> {
-  try {
-    await chrome.tabs.sendMessage(tabId, {
-      type: 'CONTENT_GET_PAGE_INFO',
-    } satisfies ContentCommandMessage);
-    return;
-  } catch {
-    // Content script not injected yet; inject on demand via activeTab/scripting.
-  }
-  await chrome.scripting.executeScript({
-    target: { tabId },
-    files: ['content.js'],
-  });
-}
-
-async function sendTabCommand(
-  tabId: number,
-  command: ContentCommandMessage
-): Promise<void> {
-  await ensureContentScriptInjected(tabId);
-  await chrome.tabs.sendMessage(tabId, command);
-}
-
 function setupContextMenus(): void {
   chrome.contextMenus.removeAll(() => {
     chrome.contextMenus.create({
       id: MENU_RECOGNIZE,
-      title: '识别并填写验证码',
-      contexts: ['page', 'image', 'editable'],
-    });
-    chrome.contextMenus.create({
-      id: MENU_PICK,
-      title: '手动点选绑定验证码',
+      title: '识别当前页验证码',
       contexts: ['page', 'image', 'editable'],
     });
   });
 }
 
 async function handleRecognize(
-  req: Extract<RuntimeRequest, { type: 'OCR_RECOGNIZE' }>
+  req: Extract<RuntimeRequest, { type: 'OCR_RECOGNIZE' }>,
+  senderTabId?: number,
+  senderOrigin?: string
 ): Promise<RecognizeResponse> {
   try {
     const dataUrl =
@@ -197,10 +146,15 @@ async function handleRecognize(
       lastStatus = {
         ...lastStatus,
         state: 'ready',
-        lastElapsedMs: resp.result.elapsedMs,
-        lastText: resp.result.text || resp.result.candidate || '',
         lastError: undefined,
       };
+      if (senderTabId !== undefined && senderOrigin) {
+        lastResultByTab.set(senderTabId, {
+          origin: senderOrigin,
+          elapsedMs: resp.result.elapsedMs,
+          text: resp.result.text || resp.result.candidate || '',
+        });
+      }
     } else if (!resp.ok) {
       lastStatus = { ...lastStatus, lastError: resp.error };
     }
@@ -214,7 +168,14 @@ async function handleRecognize(
   }
 }
 
-async function getEngineStatus(): Promise<EngineStatus> {
+async function getEngineStatus(tabId?: number, origin?: string): Promise<EngineStatus> {
+  let base: EngineStatus = {
+    state: 'unloaded',
+    modelVersion: lastStatus.modelVersion,
+    threshold: lastStatus.threshold,
+    lastError: lastStatus.lastError,
+    queueLength: 0,
+  };
   if (await hasOffscreenDocument()) {
     try {
       const live = (await chrome.runtime.sendMessage({
@@ -223,22 +184,58 @@ async function getEngineStatus(): Promise<EngineStatus> {
       } satisfies OffscreenRequest)) as EngineStatus;
       if (live) {
         lastStatus = live;
-        return live;
+        base = {
+          state: live.state,
+          modelVersion: live.modelVersion,
+          threshold: live.threshold,
+          lastError: live.lastError,
+          queueLength: live.queueLength,
+        };
       }
     } catch {
       // Fall back to cached status snapshot.
     }
   }
-  return { ...lastStatus, state: 'unloaded', queueLength: 0 };
+  const tabResult = tabId !== undefined ? lastResultByTab.get(tabId) : undefined;
+  if (tabResult && origin && tabResult.origin === origin) {
+    base.lastElapsedMs = tabResult.elapsedMs;
+    base.lastText = tabResult.text;
+  }
+  return base;
+}
+
+const badgeClearTimers = new Map<number, ReturnType<typeof setTimeout>>();
+
+function setTemporaryBadge(
+  tabId: number | undefined,
+  text: string,
+  color?: string,
+  clearAfterMs?: number
+): void {
+  const key = tabId ?? -1;
+  const prev = badgeClearTimers.get(key);
+  if (prev !== undefined) {
+    clearTimeout(prev);
+    badgeClearTimers.delete(key);
+  }
+  void chrome.action.setBadgeText({ text, tabId });
+  if (color) {
+    void chrome.action.setBadgeBackgroundColor({ color, tabId });
+  }
+  if (typeof chrome.action.setBadgeTextColor === 'function' && text) {
+    void chrome.action.setBadgeTextColor({ color: '#ffffff', tabId });
+  }
+  if (text && clearAfterMs && clearAfterMs > 0) {
+    const timer = setTimeout(() => {
+      badgeClearTimers.delete(key);
+      void chrome.action.setBadgeText({ text: '', tabId });
+    }, clearAfterMs);
+    badgeClearTimers.set(key, timer);
+  }
 }
 
 chrome.runtime.onInstalled.addListener(() => {
   setupContextMenus();
-  void syncContentScripts();
-});
-
-chrome.runtime.onStartup.addListener(() => {
-  void syncContentScripts();
 });
 
 chrome.alarms.onAlarm.addListener((alarm) => {
@@ -248,47 +245,51 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 });
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
-  if (!tab?.id) return;
-  if (info.menuItemId === MENU_RECOGNIZE) {
-    void sendTabCommand(tab.id, { type: 'CONTENT_RECOGNIZE', force: true });
-  } else if (info.menuItemId === MENU_PICK) {
-    void sendTabCommand(tab.id, { type: 'CONTENT_START_PICK' });
+  if (!tab?.id || info.menuItemId !== MENU_RECOGNIZE) return;
+  void chrome.tabs
+    .sendMessage(tab.id, { type: 'CONTENT_RECOGNIZE', force: true } satisfies ContentCommandMessage)
+    .catch(() => {});
+});
+
+chrome.tabs.onRemoved.addListener((tabId) => {
+  lastResultByTab.delete(tabId);
+  const timer = badgeClearTimers.get(tabId);
+  if (timer !== undefined) {
+    clearTimeout(timer);
+    badgeClearTimers.delete(tabId);
   }
 });
 
-chrome.commands.onCommand.addListener((command) => {
-  void (async () => {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (!tab?.id) return;
-    if (command === 'recognize-page') {
-      await sendTabCommand(tab.id, { type: 'CONTENT_RECOGNIZE', force: true });
-    } else if (command === 'pick-captcha') {
-      await sendTabCommand(tab.id, { type: 'CONTENT_START_PICK' });
+chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+  if (!changeInfo.url) return;
+  try {
+    const nextOrigin = new URL(changeInfo.url).origin;
+    const prev = lastResultByTab.get(tabId);
+    if (prev && prev.origin !== nextOrigin) {
+      lastResultByTab.delete(tabId);
+      setTemporaryBadge(tabId, '');
     }
-  })();
-});
-
-chrome.storage.onChanged.addListener((changes, areaName) => {
-  if (areaName === 'local' && changes[STORAGE_KEY]) {
-    void syncContentScripts();
+  } catch {
+    lastResultByTab.delete(tabId);
+    setTemporaryBadge(tabId, '');
   }
-});
-
-chrome.permissions.onAdded.addListener(() => {
-  void syncContentScripts();
-});
-
-chrome.permissions.onRemoved.addListener(() => {
-  void syncContentScripts();
 });
 
 chrome.runtime.onMessage.addListener((raw: RuntimeRequest, sender, sendResponse) => {
   if (!raw || typeof raw !== 'object' || !('type' in raw)) return false;
 
   switch (raw.type) {
-    case 'OCR_RECOGNIZE':
-      void handleRecognize(raw).then(sendResponse);
+    case 'OCR_RECOGNIZE': {
+      let senderOrigin: string | undefined;
+      try {
+        const rawUrl = sender.tab?.url || sender.url;
+        if (rawUrl) senderOrigin = new URL(rawUrl).origin;
+      } catch {
+        senderOrigin = undefined;
+      }
+      void handleRecognize(raw, sender.tab?.id, senderOrigin).then(sendResponse);
       return true;
+    }
 
     case 'FETCH_IMAGE_DATA_URL':
       void fetchImageAsDataUrl(raw.url)
@@ -302,43 +303,18 @@ chrome.runtime.onMessage.addListener((raw: RuntimeRequest, sender, sendResponse)
       return true;
 
     case 'GET_ENGINE_STATUS':
-      void getEngineStatus().then(sendResponse);
+      void getEngineStatus(raw.tabId, raw.origin).then(sendResponse);
       return true;
 
     case 'RELEASE_ENGINE':
       void closeOffscreenDocument().then(() => sendResponse({ ok: true }));
       return true;
 
-    case 'SYNC_CONTENT_SCRIPTS':
-      void syncContentScripts().then(() => sendResponse({ ok: true }));
-      return true;
-
-    case 'SAVE_SITE_RULE':
-      void (async () => {
-        const settings = await loadSettings();
-        const nextRules = settings.rules.filter((r) => r.id !== raw.rule.id);
-        nextRules.unshift(raw.rule);
-        const origins = new Set(settings.enabledOrigins);
-        const normalizedOrigin = normalizeOrigin(raw.rule.origin);
-        if (normalizedOrigin) origins.add(normalizedOrigin);
-        await updateSettings({
-          rules: nextRules,
-          enabledOrigins: Array.from(origins),
-        });
-        sendResponse({ ok: true });
-      })();
-      return true;
-
     case 'UPDATE_BADGE': {
       const tabId = sender.tab?.id;
-      void (async () => {
-        await chrome.action.setBadgeText({ text: raw.text, tabId });
-        if (raw.color) {
-          await chrome.action.setBadgeBackgroundColor({ color: raw.color, tabId });
-        }
-        sendResponse({ ok: true });
-      })();
-      return true;
+      setTemporaryBadge(tabId, raw.text, raw.color, raw.clearAfterMs);
+      sendResponse({ ok: true });
+      return false;
     }
 
     default:

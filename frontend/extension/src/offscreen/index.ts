@@ -61,8 +61,6 @@ function getOrCreateWorker(): Worker {
     }
     if (data.type === 'RESULT') {
       status.state = 'ready';
-      status.lastElapsedMs = data.result.elapsedMs;
-      status.lastText = data.result.text || data.result.candidate || '';
       status.lastError = undefined;
       if (activeTask && activeTask.id === data.id) {
         const done = activeTask;
@@ -144,6 +142,7 @@ async function pumpQueue(): Promise<void> {
         error: err instanceof Error ? err.message : '图像数据解析失败',
       });
       status.queueLength = queue.length;
+      if (queue.length > 0) void pumpQueue();
       return;
     }
 
