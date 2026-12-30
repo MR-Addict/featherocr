@@ -579,7 +579,12 @@ export function App() {
       </main>
 
       <footer className="footer">
-        <p>本地离线推理 · 0–9 A–Z a–z 区分大小写 · ONNX Runtime Web · 置信度仅用于拒识，关键场景请人工复核</p>
+        <p>
+          本地离线推理 · 0–9 A–Z a–z 区分大小写 · ONNX Runtime Web · 置信度仅用于拒识，关键场景请人工复核 ·{' '}
+          <a className="text-link" href="./privacy.html">
+            隐私政策
+          </a>
+        </p>
       </footer>
     </div>
   );

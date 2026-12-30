@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "FeatherOCR",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "离线单行英数字验证码识别与自动填写，图片始终留在本地。",
   "icons": {
     "16": "icons/icon-16.png",
@@ -32,8 +32,7 @@
   "permissions": [
     "offscreen",
     "storage",
-    "alarms",
-    "contextMenus"
+    "alarms"
   ],
   "host_permissions": [
     "http://*/*",

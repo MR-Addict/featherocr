@@ -1,5 +1,4 @@
 import type {
-  ContentCommandMessage,
   EngineStatus,
   OffscreenRequest,
   RecognizeResponse,
@@ -9,7 +8,6 @@ import type {
 const OFFSCREEN_PATH = 'offscreen.html';
 const IDLE_ALARM_NAME = 'featherocr-idle-release';
 const IDLE_RELEASE_MINUTES = 5;
-const MENU_RECOGNIZE = 'featherocr-recognize';
 const ALLOWED_MIME = new Set(['image/png', 'image/jpeg', 'image/webp']);
 const MAX_FETCH_BYTES = 2 * 1024 * 1024;
 
@@ -107,16 +105,6 @@ async function fetchImageAsDataUrl(url: string): Promise<string> {
     binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
   }
   return `data:${mime};base64,${btoa(binary)}`;
-}
-
-function setupContextMenus(): void {
-  chrome.contextMenus.removeAll(() => {
-    chrome.contextMenus.create({
-      id: MENU_RECOGNIZE,
-      title: '识别当前页验证码',
-      contexts: ['page', 'image', 'editable'],
-    });
-  });
 }
 
 async function handleRecognize(
@@ -234,21 +222,10 @@ function setTemporaryBadge(
   }
 }
 
-chrome.runtime.onInstalled.addListener(() => {
-  setupContextMenus();
-});
-
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === IDLE_ALARM_NAME) {
     void closeOffscreenDocument();
   }
-});
-
-chrome.contextMenus.onClicked.addListener((info, tab) => {
-  if (!tab?.id || info.menuItemId !== MENU_RECOGNIZE) return;
-  void chrome.tabs
-    .sendMessage(tab.id, { type: 'CONTENT_RECOGNIZE', force: true } satisfies ContentCommandMessage)
-    .catch(() => {});
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {

@@ -58,6 +58,12 @@ export default defineConfig({
     outDir: '../../out/web/dist',
     emptyOutDir: true,
     target: 'es2022',
+    rollupOptions: {
+      input: {
+        main: path.resolve(root, 'index.html'),
+        privacy: path.resolve(root, 'privacy.html'),
+      },
+    },
   },
   server: {
     port: 5173,
